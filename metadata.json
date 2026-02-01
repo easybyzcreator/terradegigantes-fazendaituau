@@ -1,0 +1,8 @@
+{
+  "name": "Terra de Gigantes - Experiência Interativa",
+  "description": "Uma plataforma imersiva para escolas e agências explorarem o projeto pedagógico da Fazenda Ituau, visualizarem atividades, cardápios e solicitarem pré-agendamentos com assinatura digital.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}
