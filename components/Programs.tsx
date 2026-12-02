@@ -6,9 +6,12 @@ const Programs: React.FC = () => {
   return (
     <div className="animate-fadeIn">
       {/* Header */}
-      <div className="bg-terra-green py-20 text-center px-4">
-        <h1 className="text-white text-5xl font-bold mb-4">Turismo Pedagógico</h1>
-        <p className="text-terra-lime text-xl font-accent">Terra de Gigantes: Onde os cinco sentidos despertam</p>
+      <div className="bg-gradient-to-b from-lime-50/70 to-white border-b border-gray-200 py-14 md:py-16 text-center px-4">
+        <span className="inline-block text-xs font-bold uppercase tracking-widest text-terra-lime mb-2">
+          Projeto Educacional
+        </span>
+        <h1 className="text-terra-green text-4xl md:text-5xl font-bold mb-3">Turismo Pedagógico</h1>
+        <p className="text-gray-600 text-lg md:text-xl font-accent">Terra de Gigantes: Onde os cinco sentidos despertam</p>
       </div>
 
       {/* Mission & Objectives */}
@@ -16,8 +19,9 @@ const Programs: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
           <div className="relative rounded-3xl overflow-hidden shadow-2xl h-[400px]">
             <img 
-              src="https://scontent-lax7-1.xx.fbcdn.net/v/t39.30808-6/494456748_9996553273708185_8843686113753809155_n.jpg?_nc_cat=105&ccb=1-7&_nc_sid=f727a1&_nc_ohc=Uxh3fyWB1LAQ7kNvwHVkA72&_nc_oc=AdkHdupDV4iVVaXYs3ouLWkcc54SJZRCzLNOegYmTJ8eXSBBdTfUencvIrmt15CGBi3y-Cl6bAbI_KnL4vqDoNpT&_nc_zt=23&_nc_ht=scontent-lax7-1.xx&_nc_gid=zd2V5h1UL_xDJsNkf3i0Gg&oh=00_AftWreSJPSk6YWU2lx5vO9IyRdxii4cTJvbRpBiNEEyxYQ&oe=6984554F" 
+              src="https://raw.githubusercontent.com/easybyzcreator/imagens/7dabb38becfc6034bb96074e9dbef1f21581b81f/pedagogico%20terra%20de%20gigantess.jpg" 
               alt="Crianças aprendendo na terra" 
+              referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-terra-green/60 to-transparent flex items-end p-8">

@@ -4,9 +4,10 @@ import React, { useRef, useEffect, useState } from 'react';
 interface SignaturePadProps {
   onSave: (dataUrl: string) => void;
   label: string;
+  initialDataUrl?: string;
 }
 
-const SignaturePad: React.FC<SignaturePadProps> = ({ onSave, label }) => {
+const SignaturePad: React.FC<SignaturePadProps> = ({ onSave, label, initialDataUrl }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isDrawing, setIsDrawing] = useState(false);
 
@@ -23,9 +24,17 @@ const SignaturePad: React.FC<SignaturePadProps> = ({ onSave, label }) => {
         // Inicializa com fundo branco para garantir que a imagem exportada não seja transparente
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        if (initialDataUrl) {
+          const img = new Image();
+          img.onload = () => {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          };
+          img.src = initialDataUrl;
+        }
       }
     }
-  }, []);
+  }, [initialDataUrl]);
 
   const getPos = (e: React.MouseEvent | React.TouchEvent) => {
     const canvas = canvasRef.current;

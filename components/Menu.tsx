@@ -6,9 +6,12 @@ const Menu: React.FC = () => {
   return (
     <div className="animate-fadeIn">
       {/* Header */}
-      <div className="bg-terra-green py-20 text-center px-4">
-        <h1 className="text-white text-5xl font-bold mb-4 uppercase">Cardápio da Alimentação</h1>
-        <p className="text-terra-lime text-xl font-accent italic">Sabor colhido direto da nossa terra</p>
+      <div className="bg-gradient-to-b from-lime-50/70 to-white border-b border-gray-200 py-14 md:py-16 text-center px-4">
+        <span className="inline-block text-xs font-bold uppercase tracking-widest text-terra-lime mb-2">
+          Alimentação na Fazenda
+        </span>
+        <h1 className="text-terra-green text-4xl md:text-5xl font-bold mb-3 uppercase">Cardápio da Alimentação</h1>
+        <p className="text-gray-600 text-lg md:text-xl font-accent italic">Sabor colhido direto da nossa terra</p>
       </div>
 
       <section className="py-20">
@@ -17,10 +20,11 @@ const Menu: React.FC = () => {
             
             {/* Breakfast */}
             <div className="bg-white rounded-3xl shadow-xl overflow-hidden hover:scale-105 transition-transform">
-              <div className="h-48 overflow-hidden">
+              <div className="aspect-square w-full overflow-hidden">
                 <img 
-                  src="https://scontent-lax7-1.xx.fbcdn.net/v/t39.30808-6/469825259_18078227416600556_8997905242956717458_n.jpg?_nc_cat=105&ccb=1-7&_nc_sid=127cfc&_nc_ohc=AZeKblWrroMQ7kNvwHCV0Bh&_nc_oc=AdmEWPdiY1-NKGRsRLXqjjNYd8Boqe9pbFWDEWNXBFUZ6idTSVgsMV0S5YpUvSLEuMz2KzBm_KIidhpT63S0k5Oh&_nc_zt=23&_nc_ht=scontent-lax7-1.xx&_nc_gid=7E2cDd-67NKY53d0gth2cw&oh=00_AfuRTQ-tuTMsh12mukya80c1ZZJj8ZAbgbIroJ7Q5NLVHw&oe=698443C7" 
+                  src="https://raw.githubusercontent.com/easybyzcreator/imagens/7dabb38becfc6034bb96074e9dbef1f21581b81f/cafe%20da%20manha%20-%20terra%20de%20gigantes.jpg" 
                   alt="Café da Manhã" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover" 
                 />
               </div>
@@ -37,10 +41,11 @@ const Menu: React.FC = () => {
 
             {/* Lunch */}
             <div className="bg-white rounded-3xl shadow-xl overflow-hidden hover:scale-105 transition-transform border-2 border-terra-lime">
-              <div className="h-48 overflow-hidden">
+              <div className="aspect-square w-full overflow-hidden">
                 <img 
-                  src="https://scontent-lax3-1.xx.fbcdn.net/v/t39.30808-6/469676291_18078227575600556_594235863035117602_n.jpg?_nc_cat=104&ccb=1-7&_nc_sid=127cfc&_nc_ohc=2iNLBoXNP-sQ7kNvwEMfQ4i&_nc_oc=Adk9ttJNUfV6u1DIgSKc8VJQxRl8pshMNbFDnZx8d-Y-MPBvZYndj8uut2i6IWVoEX2a4zjmqHiNlhzqyhr4-ZAE&_nc_zt=23&_nc_ht=scontent-lax3-1.xx&_nc_gid=K895vJwORtoSrR72unof5A&oh=00_AftkYCLV9ifASBDo-7aKD4DVGvcnyizAeS8eYsuJc9S76g&oe=6984363C" 
+                  src="https://raw.githubusercontent.com/easybyzcreator/imagens/7dabb38becfc6034bb96074e9dbef1f21581b81f/almoco%20-%20terra%20de%20gigantes.png" 
                   alt="Almoço" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover" 
                 />
               </div>
@@ -57,10 +62,11 @@ const Menu: React.FC = () => {
 
             {/* Snack */}
             <div className="bg-white rounded-3xl shadow-xl overflow-hidden hover:scale-105 transition-transform">
-              <div className="h-48 overflow-hidden">
+              <div className="aspect-square w-full overflow-hidden">
                 <img 
-                  src="https://scontent-lax3-2.xx.fbcdn.net/v/t39.30808-6/470204312_3273857596086343_7687351883733318015_n.jpg?_nc_cat=107&ccb=1-7&_nc_sid=3a1ebe&_nc_ohc=FHsukvWOIfUQ7kNvwFpmrr4&_nc_oc=AdlEjk29BIOjcoSV_wDZdhRVkmZLSwKRTgg07opbkePjUkGk2vVWAXmaNp6lJjtmnx_dsOb3DXbkfhgTMpvRpBdv&_nc_zt=23&_nc_ht=scontent-lax3-2.xx&_nc_gid=o75Pgb5L1MVmM8SDATDdVw&oh=00_AfsfLOjxBEoJCrckRF58NppP66f9uIZQg_-E2QK8ooUM0Q&oe=698430EE" 
+                  src="https://raw.githubusercontent.com/easybyzcreator/imagens/7dabb38becfc6034bb96074e9dbef1f21581b81f/lanche%20da%20tarde%20-%20terra%20de%20gigantes.jpg" 
                   alt="Lanche da Tarde" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover" 
                 />
               </div>

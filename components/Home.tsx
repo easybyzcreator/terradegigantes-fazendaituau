@@ -10,23 +10,28 @@ const Home: React.FC<HomeProps> = ({ onAgendeClick }) => {
   return (
     <div className="animate-fadeIn">
       {/* Hero Section */}
-      <section className="relative h-[80vh] min-h-[500px] overflow-hidden">
+      <section className="relative h-[340px] sm:h-[430px] md:h-[80vh] md:min-h-[520px] overflow-hidden bg-gray-900">
         <img 
-          src="https://scontent-lax3-2.xx.fbcdn.net/v/t39.30808-6/487850284_9793718020658379_1688003712396425089_n.jpg?_nc_cat=107&ccb=1-7&_nc_sid=f727a1&_nc_ohc=ID2Y1jUdJDQQ7kNvwFG8Kqx&_nc_oc=AdlrYvPQHZcPV1FqYbXX66hUSm8cSbx_lJA19QxIQmF2pBPXNAhZcE1fvTCw_cBd1QlI0Dt2bDCgv6T2HpcJssnY&_nc_zt=23&_nc_ht=scontent-lax3-2.xx&_nc_gid=K2-c_w3aEzXgC4GAJxBQog&oh=00_AftYAMPMaHQ3Wa6eeNWvP7Qp0iDl0WNyjWdsd9gx1D3PUA&oe=69844E5A" 
-          alt="Fazenda Ituau" 
-          className="absolute inset-0 w-full h-full object-cover brightness-50"
+          src="https://raw.githubusercontent.com/easybyzcreator/imagens/7dabb38becfc6034bb96074e9dbef1f21581b81f/capa%20terra%20de%20gigantes.jpg" 
+          alt="Fazenda Ituau - Terra de Gigantes" 
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-[60%_28%] md:object-center"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent flex flex-col justify-center items-center text-center px-4">
-          <h2 className="text-terra-lime font-accent text-2xl md:text-3xl mb-4 italic">Terra de Gigantes</h2>
-          <h1 className="text-white text-5xl md:text-7xl font-bold mb-8 max-w-4xl leading-tight">
-            Descubra um mundo encantado de aprendizado
-          </h1>
-          <button 
-            onClick={onAgendeClick}
-            className="bg-terra-lime hover:bg-terra-green text-white px-10 py-4 rounded-full text-lg font-bold transition-all transform hover:scale-105 shadow-xl flex items-center gap-2"
-          >
-            AGENDE SUA VISITA <ChevronRight size={20} />
-          </button>
+        <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/45 to-transparent flex items-center">
+          <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8">
+            <div className="max-w-[210px] sm:max-w-md md:max-w-xl text-left">
+              <h2 className="text-terra-lime font-accent text-base sm:text-2xl md:text-3xl mb-1.5 md:mb-3 italic">Terra de Gigantes</h2>
+              <h1 className="text-white text-[22px] sm:text-4xl md:text-6xl font-bold mb-5 md:mb-8 leading-tight">
+                Descubra um mundo encantado de aprendizado
+              </h1>
+              <button 
+                onClick={onAgendeClick}
+                className="bg-terra-lime hover:bg-terra-green text-white px-4 py-2.5 sm:px-7 sm:py-3.5 md:px-8 md:py-4 rounded-full text-xs sm:text-base md:text-lg font-bold transition-all transform hover:scale-105 shadow-xl inline-flex items-center gap-1.5 sm:gap-2"
+              >
+                AGENDE SUA VISITA <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -54,29 +59,29 @@ const Home: React.FC<HomeProps> = ({ onAgendeClick }) => {
           <div className="flex-1 relative group">
             <div className="absolute -inset-4 bg-terra-lime/10 rounded-3xl -z-10 group-hover:scale-105 transition-transform duration-500"></div>
             <img 
-              src="https://scontent-lax3-2.xx.fbcdn.net/v/t1.6435-9/40075753_2003126003050992_2989072980593606656_n.jpg?_nc_cat=107&ccb=1-7&_nc_sid=f727a1&_nc_ohc=zkx7aw_qxIwQ7kNvwHRZfjE&_nc_oc=Adko_dcJySmh6sQzP2SXRpX1EGddWpAy1HXWpjz2n1ikE3tJiCcU8vKcIXpg5sMQdpFFjP9c2OEM-7k1b4M-MWRn&_nc_zt=23&_nc_ht=scontent-lax3-2.xx&_nc_gid=oHTcVxOGihLyi6XCXv-pkA&oh=00_AftvvJXPxeQoRaHoEWSRoNiHgsh9LJFZOQnLUdcKeqjnIA&oe=69A5DF36" 
-              alt="Plantação de Pimentão" 
+              src="https://raw.githubusercontent.com/easybyzcreator/imagens/7dabb38becfc6034bb96074e9dbef1f21581b81f/pimentas%20terra%20de%20gigantes.png" 
+              alt="Plantação de Pimentão e Pimentas na Fazenda Ituau" 
+              referrerPolicy="no-referrer"
               className="rounded-2xl shadow-2xl w-full object-cover h-[500px]"
             />
           </div>
         </div>
       </section>
 
-      {/* Video Section - Using Instagram Reel Embed */}
+      {/* Video Section - Google Drive Embed */}
       <section className="py-24 bg-gray-50">
         <div className="max-w-4xl mx-auto px-4 text-center">
           <h2 className="text-3xl md:text-4xl font-bold text-terra-green mb-12 flex items-center justify-center gap-3">
             <PlayCircle className="text-terra-lime" /> Experiência Imersiva
           </h2>
           <div className="flex justify-center">
-            <div className="w-full max-w-[350px] aspect-[9/16] rounded-2xl overflow-hidden shadow-2xl bg-black">
+            <div className="w-full max-w-3xl aspect-video rounded-2xl overflow-hidden shadow-2xl bg-black">
               <iframe 
                 className="w-full h-full border-0"
-                src="https://www.instagram.com/reel/DBhWr3wxzRw/embed/" 
+                src="https://drive.google.com/file/d/1gw7bdNa2pxfwf_Xgl7t3sp4EiA79KOKh/preview" 
                 title="Terra de Gigantes Video" 
-                scrolling="no"
-                allowTransparency={true}
-                frameBorder="0" 
+                allow="autoplay; fullscreen"
+                allowFullScreen
               ></iframe>
             </div>
           </div>

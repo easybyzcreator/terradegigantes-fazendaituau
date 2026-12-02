@@ -1,4 +1,3 @@
-
 export enum AppTab {
   HOME = 'inicio',
   FAZENDA = 'fazenda',
@@ -7,7 +6,12 @@ export enum AppTab {
   AGENDAMENTO = 'agendamento'
 }
 
+export type BookingStatus = 'Pendente' | 'Confirmado' | 'Concluído' | 'Cancelado';
+
 export interface BookingData {
+  id?: string;
+  createdAt?: string;
+  status?: BookingStatus;
   dataAgendamento: string;
   agenciaOuDireto: 'Agência' | 'Direto';
   responsavel: string;
@@ -24,7 +28,7 @@ export interface BookingData {
     monitores: number;
     motoristas: number;
   };
-  // Números Reais (Preenchimento no dia)
+  // Números Reais (Preenchimento no dia - exclusivo Admin)
   numReais: {
     alunos: number;
     professores: number;
@@ -39,7 +43,7 @@ export interface BookingData {
     monitores: number;
     motoristas: number;
   };
-  // Valores Pagos
+  // Valores Pagos (No dia - exclusivo Admin)
   valoresPagos: {
     alunos: number;
     professores: number;
@@ -50,5 +54,26 @@ export interface BookingData {
   bandejaLegumes: 'SIM' | 'NÃO';
   restricoesAlimentares: string;
   assinaturaConfirmacao: string; // Base64 image
-  assinaturaEvento: string; // Base64 image
+  assinaturaEvento: string; // Base64 image (exclusivo Admin)
 }
+
+export interface AvailabilityDay {
+  date: string; // DD/MM/YYYY
+  enabled: boolean;
+  horarios: string[];
+}
+
+export interface PackageOption {
+  id: string;
+  nome: string;
+  descricaoRoteiro: string;
+  refeicoes: string;
+  valorAluno: number;
+  valorProfessor: number;
+  valorMonitor: number;
+  valorMotorista: number;
+  cortesias?: string;
+  observacaoValor?: string;
+  ativo: boolean;
+}
+

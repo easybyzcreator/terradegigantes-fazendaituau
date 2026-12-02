@@ -6,9 +6,12 @@ const About: React.FC = () => {
   return (
     <div className="animate-fadeIn">
       {/* Page Header */}
-      <div className="bg-terra-green py-20 text-center px-4">
-        <h1 className="text-white text-5xl font-bold mb-4">A Fazenda</h1>
-        <p className="text-terra-lime text-xl font-accent">Tradição, Tecnologia e Educação</p>
+      <div className="bg-gradient-to-b from-lime-50/70 to-white border-b border-gray-200 py-14 md:py-16 text-center px-4">
+        <span className="inline-block text-xs font-bold uppercase tracking-widest text-terra-lime mb-2">
+          Fazenda Ituau
+        </span>
+        <h1 className="text-terra-green text-4xl md:text-5xl font-bold mb-3">A Fazenda</h1>
+        <p className="text-gray-600 text-lg md:text-xl font-accent">Tradição, Tecnologia e Educação</p>
       </div>
 
       <section className="py-20">

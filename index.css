@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Outfit', sans-serif;
+  }
+
+  h1, h2, h3, .font-accent {
+    font-family: 'Quicksand', sans-serif;
+  }
+}
+
+.bg-terra-green { background-color: #2D5A27; }
+.text-terra-green { color: #2D5A27; }
+.border-terra-green { border-color: #2D5A27; }
+.bg-terra-lime { background-color: #8DB600; }
+.text-terra-lime { color: #8DB600; }
+.border-terra-lime { border-color: #8DB600; }
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.35s ease-out;
+}

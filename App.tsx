@@ -8,7 +8,9 @@ import {
   CalendarCheck, 
   Instagram, 
   Facebook,
-  Phone
+  Youtube,
+  Menu as MenuIcon,
+  X
 } from 'lucide-react';
 import { AppTab } from './types';
 import Home from './components/Home';
@@ -16,14 +18,93 @@ import About from './components/About';
 import Programs from './components/Programs';
 import Menu from './components/Menu';
 import BookingForm from './components/BookingForm';
+import AdminPanel from './components/AdminPanel';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
+
+const WhatsAppIcon: React.FC<{ size?: number }> = ({ size = 20 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21" />
+    <path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1" />
+  </svg>
+);
+
+const TikTokIcon: React.FC<{ size?: number }> = ({ size = 20 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M9 12a4 4 0 1 0 4 4V4a5 5 0 0 0 5 5" />
+  </svg>
+);
+
+const SOCIAL_LINKS = {
+  whatsapp: 'https://wa.me/5511993608808',
+  instagram: 'https://www.instagram.com/terradegigantes_oficial',
+  facebook: 'https://www.facebook.com/people/Fazenda-Itua%C3%BA-Terra-de-Gigantes/100064713575607/',
+  youtube: 'https://www.youtube.com/channel/UCQuOABuegWoHXmaiQx6gm5g',
+  tiktok: 'https://www.tiktok.com/@terradegigantes_oficial',
+};
+
+const isHashAdmin = () => {
+  const hash = window.location.hash.toLowerCase();
+  return hash === '#/admin' || hash.startsWith('#/admin/');
+};
 
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AppTab>(AppTab.HOME);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(isHashAdmin);
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      setIsAdminRoute(isHashAdmin());
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  const navItems = [
+    { id: AppTab.HOME, label: 'Início', icon: <HomeIcon size={18} /> },
+    { id: AppTab.FAZENDA, label: 'Fazenda', icon: <Sprout size={18} /> },
+    { id: AppTab.TURISMO, label: 'Turismo Pedagógico', icon: <GraduationCap size={18} /> },
+    { id: AppTab.CARDAPIO, label: 'Cardápio', icon: <Utensils size={18} /> },
+    { id: AppTab.AGENDAMENTO, label: 'Pré-Agendamento', icon: <CalendarCheck size={18} /> },
+  ];
 
   // Smooth scroll to top when tab changes
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    setMobileMenuOpen(false);
   }, [activeTab]);
+
+  if (isAdminRoute) {
+    return (
+      <AdminPanel
+        onExitAdmin={() => {
+          window.location.hash = '';
+          setIsAdminRoute(false);
+        }}
+      />
+    );
+  }
 
   const renderContent = () => {
     switch (activeTab) {
@@ -36,40 +117,34 @@ const App: React.FC = () => {
     }
   };
 
-  // Using the official logo URL to ensure availability
-  const logoUrl = "https://fazendaituau.com.br/wp-content/uploads/2025/01/logotipo-terra.jpg";
+  const logoUrl = "https://raw.githubusercontent.com/easybyzcreator/imagens/7dabb38becfc6034bb96074e9dbef1f21581b81f/logo%20terra%20de%20gigantes.png";
   const developerLogoUrl = "https://i.ibb.co/Xf0T4snH/patitour-2026-01-27-T112542-860.png";
 
   return (
     <div className="min-h-screen flex flex-col">
       {/* Header / Navigation */}
-      <header className="sticky top-0 z-50 bg-white shadow-md border-b border-gray-100">
+      <header className="sticky top-0 z-50 bg-terra-green shadow-md border-b border-white/15">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-20">
-            <div className="flex-shrink-0 flex items-center cursor-pointer" onClick={() => setActiveTab(AppTab.HOME)}>
+            <div className="flex-shrink-0 flex items-center cursor-pointer h-16 overflow-hidden" onClick={() => setActiveTab(AppTab.HOME)}>
               <img 
                 src={logoUrl} 
                 alt="Terra de Gigantes" 
-                className="h-16 w-auto"
+                referrerPolicy="no-referrer"
+                className="h-36 w-auto max-w-none brightness-0 invert -mt-1"
               />
             </div>
             
             {/* Desktop Menu */}
             <nav className="hidden md:flex space-x-8 uppercase text-sm font-semibold tracking-wide">
-              {[
-                { id: AppTab.HOME, label: 'Início', icon: <HomeIcon size={18} /> },
-                { id: AppTab.FAZENDA, label: 'Fazenda', icon: <Sprout size={18} /> },
-                { id: AppTab.TURISMO, label: 'Turismo Pedagógico', icon: <GraduationCap size={18} /> },
-                { id: AppTab.CARDAPIO, label: 'Cardápio', icon: <Utensils size={18} /> },
-                { id: AppTab.AGENDAMENTO, label: 'Pré-Agendamento', icon: <CalendarCheck size={18} /> },
-              ].map((item) => (
+              {navItems.map((item) => (
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex items-center gap-2 pb-1 transition-all duration-300 border-b-2 ${
+                  className={`flex items-center gap-2 pb-1 transition-all duration-300 border-b-2 whitespace-nowrap ${
                     activeTab === item.id 
-                      ? 'text-terra-green border-terra-lime' 
-                      : 'text-gray-500 border-transparent hover:text-terra-green hover:border-terra-lime'
+                      ? 'text-white border-terra-lime' 
+                      : 'text-white/80 border-transparent hover:text-white hover:border-terra-lime'
                   }`}
                 >
                   {item.label}
@@ -77,24 +152,71 @@ const App: React.FC = () => {
               ))}
             </nav>
 
-            {/* Social Icons */}
+            {/* Social Icons & PWA Install */}
             <div className="hidden lg:flex items-center space-x-4">
-              <a href="#" className="text-terra-green hover:text-terra-lime transition-colors"><Facebook size={20} /></a>
-              <a href="#" className="text-terra-green hover:text-terra-lime transition-colors"><Instagram size={20} /></a>
-              <a href="#" className="text-terra-green hover:text-terra-lime transition-colors"><Phone size={20} /></a>
+              <PWAInstallButton />
+              <a href={SOCIAL_LINKS.facebook} target="_blank" rel="noopener noreferrer" aria-label="Facebook" className="text-white hover:text-terra-lime transition-colors"><Facebook size={20} /></a>
+              <a href={SOCIAL_LINKS.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram" className="text-white hover:text-terra-lime transition-colors"><Instagram size={20} /></a>
+              <a href={SOCIAL_LINKS.whatsapp} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp (11) 99360-8808" className="text-white hover:text-terra-lime transition-colors"><WhatsAppIcon size={20} /></a>
             </div>
 
-            {/* Mobile Menu Icon (Simple version) */}
-            <div className="md:hidden flex items-center">
+            {/* Mobile Controls: Schedule + Hamburger Menu */}
+            <div className="md:hidden flex items-center gap-2">
               <button 
-                onClick={() => setActiveTab(activeTab === AppTab.AGENDAMENTO ? AppTab.HOME : AppTab.AGENDAMENTO)}
-                className="p-2 bg-terra-lime text-white rounded-full shadow-lg"
+                onClick={() => setActiveTab(AppTab.AGENDAMENTO)}
+                className={`p-2 rounded-full shadow-lg transition-colors ${
+                  activeTab === AppTab.AGENDAMENTO
+                    ? 'bg-terra-lime text-white'
+                    : 'bg-white/15 text-white hover:bg-terra-lime'
+                }`}
+                aria-label="Pré-Agendamento"
               >
-                <CalendarCheck size={24} />
+                <CalendarCheck size={22} />
+              </button>
+              <button
+                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                className="p-2 bg-white/15 text-white hover:bg-terra-lime rounded-full shadow-lg transition-colors"
+                aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
+                aria-expanded={mobileMenuOpen}
+              >
+                {mobileMenuOpen ? <X size={22} /> : <MenuIcon size={22} />}
               </button>
             </div>
           </div>
         </div>
+
+        {/* Mobile Dropdown Menu */}
+        {mobileMenuOpen && (
+          <div className="md:hidden bg-terra-green border-t border-white/15 px-4 pt-3 pb-5 space-y-1 shadow-xl">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold uppercase tracking-wide transition-colors ${
+                  activeTab === item.id
+                    ? 'bg-terra-lime text-white'
+                    : 'text-white/90 hover:bg-white/10'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+            <div className="pt-2">
+              <PWAInstallButton variant="mobile" />
+            </div>
+            <div className="flex flex-wrap items-center gap-4 px-4 pt-3 mt-2 border-t border-white/15">
+              <a href={SOCIAL_LINKS.facebook} target="_blank" rel="noopener noreferrer" aria-label="Facebook" className="text-white hover:text-terra-lime transition-colors p-1"><Facebook size={20} /></a>
+              <a href={SOCIAL_LINKS.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram" className="text-white hover:text-terra-lime transition-colors p-1"><Instagram size={20} /></a>
+              <a href={SOCIAL_LINKS.youtube} target="_blank" rel="noopener noreferrer" aria-label="YouTube" className="text-white hover:text-terra-lime transition-colors p-1"><Youtube size={20} /></a>
+              <a href={SOCIAL_LINKS.tiktok} target="_blank" rel="noopener noreferrer" aria-label="TikTok" className="text-white hover:text-terra-lime transition-colors p-1"><TikTokIcon size={20} /></a>
+              <a href={SOCIAL_LINKS.whatsapp} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" className="text-white hover:text-terra-lime transition-colors p-1 flex items-center gap-2 text-xs font-medium"><WhatsAppIcon size={20} /> (11) 99360-8808</a>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Content Area */}
@@ -107,11 +229,12 @@ const App: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
             <div>
-              <div className="bg-white p-2 rounded-xl inline-block mb-6 shadow-lg">
+              <div className="h-20 overflow-hidden flex items-center mb-6">
                 <img 
                   src={logoUrl} 
                   alt="Terra de Gigantes" 
-                  className="h-20 w-auto"
+                  referrerPolicy="no-referrer"
+                  className="h-44 w-auto max-w-none brightness-0 invert -mt-1"
                 />
               </div>
               <p className="text-gray-400 text-sm leading-relaxed">
@@ -121,24 +244,34 @@ const App: React.FC = () => {
             <div>
               <h3 className="text-xl font-bold mb-6 text-terra-lime">Localização</h3>
               <p className="text-gray-400 text-sm mb-4">
-                Fazenda Ituau - Terra de Gigantes<br />
-                Acesso via Waze ou Google Maps
+                Fazenda Ituaú - Terra de Gigantes<br />
+                Estrada Velha Salto Capivari, Km 07, s/n<br />
+                Chapada, Salto – SP
               </p>
               <a 
-                href="https://www.google.com/maps" 
+                href="https://www.google.com/maps/search/?api=1&query=Fazenda+Itua%C3%BA+-+Terra+de+Gigantes,+Estrada+Velha+Salto+Capivari,+Km+07,+Chapada,+Salto+-+SP" 
                 target="_blank" 
-                className="text-terra-lime hover:underline flex items-center gap-2"
+                rel="noopener noreferrer"
+                className="text-terra-lime hover:underline inline-flex items-center gap-2"
               >
                 Ver no Google Maps
               </a>
             </div>
             <div>
               <h3 className="text-xl font-bold mb-6 text-terra-lime">Contato</h3>
-              <p className="text-gray-400 text-sm mb-2">E-mail: fazendaituau@uol.com.br</p>
-              <div className="flex gap-4 mt-4">
-                <a href="#" className="bg-white/10 p-3 rounded-full hover:bg-terra-lime transition-colors"><Facebook size={20} /></a>
-                <a href="#" className="bg-white/10 p-3 rounded-full hover:bg-terra-lime transition-colors"><Instagram size={20} /></a>
-                <a href="#" className="bg-white/10 p-3 rounded-full hover:bg-terra-lime transition-colors"><Phone size={20} /></a>
+              <p className="text-gray-400 text-sm mb-1">E-mail: fazendaituau@uol.com.br</p>
+              <p className="text-gray-400 text-sm mb-2">
+                WhatsApp:{' '}
+                <a href={SOCIAL_LINKS.whatsapp} target="_blank" rel="noopener noreferrer" className="hover:text-terra-lime transition-colors">
+                  (11) 99360-8808
+                </a>
+              </p>
+              <div className="flex flex-wrap gap-3 mt-4">
+                <a href={SOCIAL_LINKS.facebook} target="_blank" rel="noopener noreferrer" aria-label="Facebook" className="bg-white/10 p-3 rounded-full hover:bg-terra-lime transition-colors"><Facebook size={20} /></a>
+                <a href={SOCIAL_LINKS.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram" className="bg-white/10 p-3 rounded-full hover:bg-terra-lime transition-colors"><Instagram size={20} /></a>
+                <a href={SOCIAL_LINKS.youtube} target="_blank" rel="noopener noreferrer" aria-label="YouTube" className="bg-white/10 p-3 rounded-full hover:bg-terra-lime transition-colors"><Youtube size={20} /></a>
+                <a href={SOCIAL_LINKS.tiktok} target="_blank" rel="noopener noreferrer" aria-label="TikTok" className="bg-white/10 p-3 rounded-full hover:bg-terra-lime transition-colors"><TikTokIcon size={20} /></a>
+                <a href={SOCIAL_LINKS.whatsapp} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" className="bg-white/10 p-3 rounded-full hover:bg-terra-lime transition-colors"><WhatsAppIcon size={20} /></a>
               </div>
             </div>
           </div>
@@ -170,15 +303,21 @@ const App: React.FC = () => {
         </div>
       </section>
 
-      {/* Floating CTA for Mobile */}
-      <div className="fixed bottom-6 right-6 md:hidden z-40">
-        <button 
-          onClick={() => setActiveTab(AppTab.AGENDAMENTO)}
-          className="bg-terra-lime text-white px-6 py-3 rounded-full shadow-2xl font-bold flex items-center gap-2 animate-bounce"
-        >
-          <CalendarCheck size={20} /> Agende sua Visita
-        </button>
-      </div>
+      {/* Floating CTA for Mobile (hidden when already on Pré-Agendamento) */}
+      {activeTab !== AppTab.AGENDAMENTO && (
+        <div className="fixed bottom-6 right-6 md:hidden z-40">
+          <button 
+            onClick={() => setActiveTab(AppTab.AGENDAMENTO)}
+            aria-label="Agende sua Visita"
+            title="Agende sua Visita"
+            className="bg-terra-lime hover:bg-terra-green text-white w-14 h-14 rounded-full shadow-2xl flex items-center justify-center animate-bounce transition-colors"
+          >
+            <CalendarCheck size={24} />
+          </button>
+        </div>
+      )}
+
+      <OfflineIndicator />
     </div>
   );
 };
