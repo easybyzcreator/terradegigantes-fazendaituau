@@ -289,7 +289,7 @@ const App: React.FC = () => {
             Desenvolvido por
           </span>
           <a 
-            href="https://easybyzcreator-easyflow.vercel.app/" 
+            href="https://www.easybyzcreator.com" 
             target="_blank" 
             rel="noopener noreferrer"
             className="block transition-all duration-700 grayscale opacity-40 hover:grayscale-0 hover:opacity-100 active:scale-95"
