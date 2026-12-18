@@ -1,8 +1,11 @@
-
 import React from 'react';
-import { Target, Users, Clock, Gift } from 'lucide-react';
+import { Target, Users, Clock, Gift, CalendarCheck, ChevronRight } from 'lucide-react';
 
-const Programs: React.FC = () => {
+interface ProgramsProps {
+  onAgendeClick: () => void;
+}
+
+const Programs: React.FC<ProgramsProps> = ({ onAgendeClick }) => {
   return (
     <div className="animate-fadeIn">
       {/* Header */}
@@ -25,7 +28,7 @@ const Programs: React.FC = () => {
               className="w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-terra-green/60 to-transparent flex items-end p-8">
-              <p className="text-white text-xl font-bold italic">"Sentir a natureza faz viajar neste mundo!"</p>
+              <p className="text-white text-xl font-bold italic">&quot;Sentir a natureza faz viajar neste mundo!&quot;</p>
             </div>
           </div>
           <div className="space-y-8">
@@ -34,7 +37,7 @@ const Programs: React.FC = () => {
                 <Target className="text-terra-lime" /> Nossa Missão
               </h2>
               <p className="text-gray-600 italic text-lg border-l-4 border-terra-lime pl-4">
-                "Transmitir aos visitantes a importância de uma alimentação saudável."
+                &quot;Transmitir aos visitantes a importância de uma alimentação saudável.&quot;
               </p>
             </div>
             <div>
@@ -72,7 +75,7 @@ const Programs: React.FC = () => {
                     </h4>
                     <ul className="text-sm text-gray-600 space-y-1">
                       <li>• Todos os itens do meio período</li>
-                      <li>• Atividade "Cozinha da Turminha Saudável"</li>
+                      <li>• Atividade &quot;Cozinha da Turminha Saudável&quot;</li>
                       <li>• Teatro do Professor Abobrinha</li>
                       <li>• Labirinto e Passeio de Trator</li>
                       <li>• Mini Tirolesa</li>
@@ -106,7 +109,7 @@ const Programs: React.FC = () => {
                     <h4 className="font-bold text-terra-green mb-3">Novidades Tecnológicas</h4>
                     <ul className="text-sm text-gray-700 space-y-2">
                       <li className="flex items-center gap-2">⚡ Energia Fotovoltaica</li>
-                      <li className="flex items-center gap-2">💧 Roda d'água</li>
+                      <li className="flex items-center gap-2">💧 Roda d&apos;água</li>
                       <li className="flex items-center gap-2">🐂 Moenda com tração animal</li>
                     </ul>
                   </div>
@@ -132,7 +135,7 @@ const Programs: React.FC = () => {
           </div>
           <div className="space-y-2">
             <Gift className="mx-auto text-terra-lime mb-2" size={32} />
-            <h4 className="text-2xl font-bold">1 Cortesias</h4>
+            <h4 className="text-2xl font-bold">1 Cortesia</h4>
             <p className="text-sm text-terra-lime/80 uppercase tracking-widest">A cada 15 pagantes</p>
           </div>
           <div className="space-y-2">
@@ -140,6 +143,25 @@ const Programs: React.FC = () => {
             <h4 className="text-2xl font-bold">1 Monitor</h4>
             <p className="text-sm text-terra-lime/80 uppercase tracking-widest">Cada 20/25 alunos</p>
           </div>
+        </div>
+      </section>
+
+      {/* CTA Pré-Agendamento */}
+      <section className="py-16 bg-white text-center px-4">
+        <div className="max-w-2xl mx-auto bg-emerald-50/70 border border-emerald-200 rounded-3xl p-8 sm:p-10 shadow-sm space-y-5">
+          <h3 className="text-2xl sm:text-3xl font-bold text-terra-green">
+            Pronto para agendar sua visita escolar?
+          </h3>
+          <p className="text-gray-600 text-sm sm:text-base">
+            Consulte as datas liberadas e preencha a ficha de pré-agendamento pedagógico online.
+          </p>
+          <button
+            type="button"
+            onClick={onAgendeClick}
+            className="bg-terra-green hover:bg-terra-lime text-white px-8 py-4 rounded-full font-bold text-base shadow-xl transition-all inline-flex items-center gap-2 transform hover:scale-105"
+          >
+            <CalendarCheck size={20} /> PRÉ-AGENDAMENTO <ChevronRight size={18} />
+          </button>
         </div>
       </section>
     </div>

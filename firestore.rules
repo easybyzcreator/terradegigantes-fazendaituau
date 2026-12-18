@@ -1,0 +1,139 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isValidBookingCreate(data) {
+      return data.keys().hasAll([
+          'id',
+          'bookingCategory',
+          'dataAgendamento',
+          'responsavel',
+          'telefone',
+          'email',
+          'status',
+          'ownerUid'
+        ])
+        && data.ownerUid == request.auth.uid
+        && data.status == 'Pendente'
+        && data.bookingCategory in ['pedagogico_escola', 'pedagogico_agencia', 'eventos', 'cafe_colonial']
+        && data.responsavel is string && data.responsavel.size() >= 1 && data.responsavel.size() <= 200
+        && data.telefone is string && data.telefone.size() >= 1 && data.telefone.size() <= 60
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.dataAgendamento is string && data.dataAgendamento.size() == 10;
+    }
+
+    // Bloqueio padrão global
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Registro administrativo validado via senha anônima no login do painel
+    match /admins/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && incoming().role == 'admin'
+        && incoming().passcode == 'admin123';
+      allow delete: if false;
+    }
+
+    // Configurações gerais do site (ex: WhatsApp de notificação de agências)
+    match /site_config/{configId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() && isValidId(configId);
+    }
+
+    // Conteúdo editável das páginas Eventos e Café Colonial
+    match /site_content/{pageId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() && isValidId(pageId);
+    }
+
+    // Disponibilidade de datas e horários por categoria
+    match /availability/{categoryId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    // Ocupação pública por data (apenas contadores numéricos, sem dados pessoais)
+    match /date_occupancy/{dateKey} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(dateKey);
+      allow delete: if isAdmin() && isValidId(dateKey);
+    }
+
+    // Roteiros e Pacotes de Turismo Pedagógico (Escolas / Geral)
+    match /packages/{packageId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() && isValidId(packageId);
+    }
+
+    // Roteiros e Pacotes exclusivos de Agências
+    match /agency_packages/{packageId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() && isValidId(packageId);
+    }
+
+    // Gestão completa de Agências (exclusivo Admin)
+    match /agency_access/{agencyId} {
+      allow read, write: if isAdmin() && isValidId(agencyId);
+    }
+
+    // Validação pontual por código exato (bloqueia listagem pública de códigos/contatos)
+    match /agency_codes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if false;
+      allow create, update, delete: if isAdmin() && isValidId(code);
+    }
+
+    // Solicitações de Primeiro Acesso de Agências
+    match /agency_requests/{reqId} {
+      allow create: if isSignedIn()
+        && isValidId(reqId)
+        && incoming().status == 'Pendente'
+        && incoming().nomeAgencia is string && incoming().nomeAgencia.size() >= 1
+        && incoming().telefone is string && incoming().telefone.size() >= 1
+        && incoming().email is string && incoming().email.size() >= 3;
+      allow read, update, delete: if isAdmin() && isValidId(reqId);
+    }
+
+    // Agendamentos
+    match /bookings/{bookingId} {
+      allow create: if isSignedIn() && isValidId(bookingId) && isValidBookingCreate(incoming());
+      allow get: if isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow update, delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // Financeiro (exclusivo Admin)
+    match /finance_transactions/{txId} {
+      allow read, write: if isAdmin() && isValidId(txId);
+    }
+
+    // Controle de Estoque (exclusivo Admin)
+    match /inventory_items/{itemId} {
+      allow read, write: if isAdmin() && isValidId(itemId);
+    }
+  }
+}
