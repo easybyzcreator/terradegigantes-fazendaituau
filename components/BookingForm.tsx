@@ -45,8 +45,8 @@ import {
   loadOccupancyMap,
   loadPublicSchoolPackages,
   parseDateBR,
-  saveNewBooking,
-  submitAgencyFirstAccess,
+  saveNewBookingAsync,
+  submitAgencyFirstAccessAsync,
   subscribeStorageUpdates,
   verifyAgencyCredentials,
 } from '../utils/storage';
@@ -422,6 +422,8 @@ const BookingForm: React.FC<BookingFormProps> = ({
     telefone: string;
     email: string;
   } | null>(null);
+  const [firstAccessSubmitting, setFirstAccessSubmitting] = useState(false);
+  const [firstAccessError, setFirstAccessError] = useState('');
 
   const [formData, setFormData] = useState<Partial<BookingData>>(() => ({
     ...INITIAL_FORM_STATE,
@@ -429,6 +431,7 @@ const BookingForm: React.FC<BookingFormProps> = ({
   }));
   const [submittedProtocol, setSubmittedProtocol] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   // Load agency packages whenever unlockedAgency is present
   useEffect(() => {
@@ -502,10 +505,42 @@ const BookingForm: React.FC<BookingFormProps> = ({
     return getDayAvailability(dateStr, availability, availabilityCategory, occupancyMap);
   }, [formData.dataAgendamento, availability, todayStart, availabilityCategory, occupancyMap]);
 
+  const isPedagogicoCategory =
+    selectedCategory === 'pedagogico_escola' ||
+    selectedCategory === 'pedagogico_agencia';
+
   const availableHorarios = useMemo(
     () => selectedDayAvailability?.horarios || [],
     [selectedDayAvailability]
   );
+
+  const filteredHorarios = useMemo(() => {
+    if (!isPedagogicoCategory) return availableHorarios;
+    const pkgName = (formData.pacoteEscolhido || '').trim();
+    if (!pkgName) return [];
+    const normalizeText = (value: string) =>
+      value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+    const normalizedPkg = normalizeText(pkgName);
+    const isMeio = normalizedPkg.includes('meio');
+    const isIntegral = normalizedPkg.includes('integral') && !isMeio;
+
+    if (isIntegral) {
+      return availableHorarios.filter((h) => {
+        const nh = normalizeText(h);
+        return nh.includes('integral') && !nh.includes('meio');
+      });
+    }
+    if (isMeio) {
+      return availableHorarios.filter((h) => {
+        const nh = normalizeText(h);
+        return nh.includes('meio') && !nh.includes('integral');
+      });
+    }
+    return availableHorarios;
+  }, [availableHorarios, formData.pacoteEscolhido, isPedagogicoCategory]);
 
   const selectedDateOccupancy = useMemo(() => {
     if (!formData.dataAgendamento || formData.dataAgendamento.length !== 10) return undefined;
@@ -537,20 +572,26 @@ const BookingForm: React.FC<BookingFormProps> = ({
     return false;
   }, [availability, todayStart, availabilityCategory, occupancyMap]);
 
-  // Keep horario aligned with selected date's available slots
+  // Keep horario aligned with selected date and selected roteiro (Integral vs Meio Período)
   useEffect(() => {
-    if (!selectedDayAvailability) {
+    if (!selectedDayAvailability || (isPedagogicoCategory && !formData.pacoteEscolhido)) {
       if (formData.horario) {
         setFormData((prev) => ({ ...prev, horario: '' }));
       }
       return;
     }
-    if (availableHorarios.length === 1 && formData.horario !== availableHorarios[0]) {
-      setFormData((prev) => ({ ...prev, horario: availableHorarios[0] }));
-    } else if (formData.horario && !availableHorarios.includes(formData.horario)) {
+    if (filteredHorarios.length === 1 && formData.horario !== filteredHorarios[0]) {
+      setFormData((prev) => ({ ...prev, horario: filteredHorarios[0] }));
+    } else if (formData.horario && !filteredHorarios.includes(formData.horario)) {
       setFormData((prev) => ({ ...prev, horario: '' }));
     }
-  }, [selectedDayAvailability, availableHorarios, formData.horario]);
+  }, [
+    selectedDayAvailability,
+    isPedagogicoCategory,
+    formData.pacoteEscolhido,
+    filteredHorarios,
+    formData.horario,
+  ]);
 
   const handleSelectCategory = (cat: BookingCategory) => {
     setSelectedCategory(cat);
@@ -620,9 +661,21 @@ const BookingForm: React.FC<BookingFormProps> = ({
     setFormData((prev) => ({ ...prev, pacoteEscolhido: '' }));
   };
 
-  const handleFirstAccessSubmit = (e: React.FormEvent) => {
+  const handleFirstAccessSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created = submitAgencyFirstAccess(firstAccessForm);
+    setFirstAccessError('');
+    setFirstAccessSubmitting(true);
+    const result = await submitAgencyFirstAccessAsync(firstAccessForm);
+    setFirstAccessSubmitting(false);
+
+    if (!result.ok || !result.request) {
+      setFirstAccessError(
+        `Não foi possível salvar sua solicitação: ${result.error || 'verifique sua conexão e tente novamente.'}`
+      );
+      return;
+    }
+
+    const created = result.request;
     setFirstAccessSent({
       id: created.id,
       nomeAgencia: created.nomeAgencia,
@@ -680,8 +733,9 @@ const BookingForm: React.FC<BookingFormProps> = ({
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setSubmitError('');
 
     if (!selectedCategory) return;
@@ -706,8 +760,8 @@ const BookingForm: React.FC<BookingFormProps> = ({
       return;
     }
 
-    if (isPedagogico && (!formData.horario || !availableHorarios.includes(formData.horario))) {
-      setSubmitError('Por favor, selecione um dos horários disponíveis para a data escolhida.');
+    if (isPedagogico && (!formData.horario || !filteredHorarios.includes(formData.horario))) {
+      setSubmitError('Por favor, selecione um dos horários disponíveis compatíveis com o roteiro escolhido.');
       return;
     }
 
@@ -720,19 +774,17 @@ const BookingForm: React.FC<BookingFormProps> = ({
 
     const resolvedHorario =
       formData.horario ||
-      availableHorarios[0] ||
+      filteredHorarios[0] ||
       (selectedCategory === 'cafe_colonial' ? '08:30 às 12:30 (Domingo)' : 'Sábado');
 
     const completePayload: BookingData = {
       bookingCategory: selectedCategory,
-      agencyName:
-        selectedCategory === 'pedagogico_agencia' && unlockedAgency
-          ? unlockedAgency.nomeAgencia
-          : undefined,
-      agencyCode:
-        selectedCategory === 'pedagogico_agencia' && unlockedAgency
-          ? unlockedAgency.codigo
-          : undefined,
+      ...(selectedCategory === 'pedagogico_agencia' && unlockedAgency
+        ? {
+            agencyName: unlockedAgency.nomeAgencia,
+            agencyCode: unlockedAgency.codigo,
+          }
+        : {}),
       dataAgendamento: formData.dataAgendamento || '',
       agenciaOuDireto: formData.agenciaOuDireto || 'Direto',
       responsavel: formData.responsavel || '',
@@ -780,8 +832,18 @@ const BookingForm: React.FC<BookingFormProps> = ({
       status: 'Pendente',
     };
 
-    const saved = saveNewBooking(completePayload);
-    setSubmittedProtocol(saved.id || 'CONFIRMADO');
+    setSubmitting(true);
+    const result = await saveNewBookingAsync(completePayload);
+    setSubmitting(false);
+
+    if (!result.ok || !result.record) {
+      setSubmitError(
+        `Não foi possível registrar seu pré-agendamento: ${result.error || 'tente novamente em instantes.'}`
+      );
+      return;
+    }
+
+    setSubmittedProtocol(result.record.id || 'CONFIRMADO');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1234,9 +1296,10 @@ const BookingForm: React.FC<BookingFormProps> = ({
             <div className="text-center pt-2">
               <button
                 type="submit"
-                className="bg-terra-green hover:bg-terra-lime text-white px-8 py-3.5 rounded-full font-bold text-sm sm:text-base shadow-xl transition-all inline-flex items-center justify-center gap-2 transform hover:scale-105"
+                disabled={submitting}
+                className="bg-terra-green hover:bg-terra-lime disabled:opacity-60 disabled:cursor-wait text-white px-8 py-3.5 rounded-full font-bold text-sm sm:text-base shadow-xl transition-all inline-flex items-center justify-center gap-2 transform hover:scale-105"
               >
-                <span>ENVIAR PRÉ-AGENDAMENTO</span>
+                <span>{submitting ? 'ENVIANDO...' : 'ENVIAR PRÉ-AGENDAMENTO'}</span>
                 <Send size={17} />
               </button>
             </div>
@@ -1497,11 +1560,21 @@ const BookingForm: React.FC<BookingFormProps> = ({
                   </div>
                 </div>
 
+                {firstAccessError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-xs sm:text-sm font-bold flex items-start gap-2">
+                    <AlertCircle size={17} className="flex-shrink-0 mt-0.5" />
+                    <span>{firstAccessError}</span>
+                  </div>
+                )}
+
                 <button
                   type="submit"
-                  className="w-full bg-terra-green hover:bg-terra-lime text-white font-bold py-3.5 rounded-xl shadow-lg transition-colors text-sm sm:text-base"
+                  disabled={firstAccessSubmitting}
+                  className="w-full bg-terra-green hover:bg-terra-lime disabled:opacity-60 disabled:cursor-wait text-white font-bold py-3.5 rounded-xl shadow-lg transition-colors text-sm sm:text-base"
                 >
-                  Enviar Solicitação de Primeiro Acesso
+                  {firstAccessSubmitting
+                    ? 'Enviando solicitação...'
+                    : 'Enviar Solicitação de Primeiro Acesso'}
                 </button>
               </form>
             )}
@@ -1819,15 +1892,19 @@ const BookingForm: React.FC<BookingFormProps> = ({
                   name="horario"
                   value={formData.horario || ''}
                   onChange={handleInputChange}
-                  disabled={!selectedDayAvailability}
+                  disabled={!selectedDayAvailability || !formData.pacoteEscolhido || filteredHorarios.length === 0}
                   className="border-b-2 border-gray-200 focus:border-terra-lime outline-none py-2 transition-colors bg-transparent disabled:text-gray-400 disabled:cursor-not-allowed"
                 >
                   {!selectedDayAvailability ? (
                     <option value="">Selecione uma data disponível acima</option>
+                  ) : !formData.pacoteEscolhido ? (
+                    <option value="">Escolha um roteiro acima primeiro</option>
+                  ) : filteredHorarios.length === 0 ? (
+                    <option value="">Nenhum horário compatível disponível nesta data</option>
                   ) : (
                     <>
                       <option value="">Escolha o horário...</option>
-                      {availableHorarios.map((h) => (
+                      {filteredHorarios.map((h) => (
                         <option key={h} value={h}>
                           {h}
                         </option>
@@ -2000,9 +2077,10 @@ const BookingForm: React.FC<BookingFormProps> = ({
             )}
             <button
               type="submit"
-              className="bg-terra-green hover:bg-terra-lime text-white px-6 sm:px-10 py-3 sm:py-3.5 rounded-full font-bold text-xs sm:text-base max-w-[235px] sm:max-w-none leading-tight shadow-xl transition-all flex items-center justify-center gap-2 mx-auto transform hover:scale-105"
+              disabled={submitting}
+              className="bg-terra-green hover:bg-terra-lime disabled:opacity-60 disabled:cursor-wait text-white px-6 sm:px-10 py-3 sm:py-3.5 rounded-full font-bold text-xs sm:text-base max-w-[235px] sm:max-w-none leading-tight shadow-xl transition-all flex items-center justify-center gap-2 mx-auto transform hover:scale-105"
             >
-              <span>ENVIAR FORMULÁRIO COMPLETO</span>
+              <span>{submitting ? 'ENVIANDO...' : 'ENVIAR FORMULÁRIO COMPLETO'}</span>
               <Send size={17} className="flex-shrink-0" />
             </button>
           </div>

@@ -8,7 +8,13 @@ import {
   setDoc,
   Unsubscribe,
 } from 'firebase/firestore';
-import { auth, db, ensureAnonymousUser } from '../firebase';
+import {
+  auth,
+  db,
+  ensureAnonymousUser,
+  ensureAnonymousUserWithStatus,
+  formatFirebaseError,
+} from '../firebase';
 import {
   AdminSettings,
   AgencyAccess,
@@ -38,6 +44,23 @@ const OCCUPANCY_KEY = 'terra_gigantes_occupancy_v1';
 const SYNC_CHANNEL_NAME = 'terra_gigantes_sync';
 
 export const MAX_PEDAGOGICO_DAILY_CAPACITY = 140;
+
+// Firestore rejects any document write containing `undefined` field values.
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    const clean: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (val !== undefined) {
+        clean[key] = stripUndefined(val);
+      }
+    }
+    return clean as T;
+  }
+  return value;
+}
 
 export const DEFAULT_HORARIOS = [
   '08:30 às 12:00 (Meio Período Manhã)',
@@ -302,7 +325,7 @@ export function recomputeAndSyncAllOccupancy(bookings: BookingData[]): void {
 
   void ensureAnonymousUser().then(() => {
     Object.entries(nextMap).forEach(([key, occ]) => {
-      setDoc(doc(db, 'date_occupancy', key), occ).catch((err) => {
+      setDoc(doc(db, 'date_occupancy', key), stripUndefined(occ)).catch((err) => {
         console.warn('Firestore sync occupancy error:', err);
       });
     });
@@ -317,7 +340,7 @@ export function recomputeAndSyncAllOccupancy(bookings: BookingData[]): void {
           cafeBookedCount: 0,
           updatedAt: new Date().toISOString(),
         };
-        setDoc(doc(db, 'date_occupancy', oldKey), emptyOcc).catch(() => undefined);
+        setDoc(doc(db, 'date_occupancy', oldKey), stripUndefined(emptyOcc)).catch(() => undefined);
       }
     });
   });
@@ -423,7 +446,7 @@ export function saveAdminSettings(settings: AdminSettings): void {
   notifySync();
 
   void ensureAnonymousUser().then(() => {
-    setDoc(doc(db, 'site_config', 'settings'), settings, { merge: true }).catch((err) => {
+    setDoc(doc(db, 'site_config', 'settings'), stripUndefined(settings), { merge: true }).catch((err) => {
       console.warn('Firestore saveAdminSettings error:', err);
     });
   });
@@ -464,16 +487,57 @@ export function saveNewBooking(booking: BookingData): BookingData {
   notifySync();
 
   void ensureAnonymousUser().then((user) => {
-    const payload: BookingData = {
+    const payload = stripUndefined<BookingData>({
       ...record,
       ownerUid: user?.uid || record.ownerUid || 'anon',
-    };
+    });
     setDoc(doc(db, 'bookings', id), payload).catch((err) => {
-      console.warn('Firestore saveNewBooking error:', err);
+      console.error('Firestore saveNewBooking error:', err);
     });
   });
 
   return record;
+}
+
+export async function saveNewBookingAsync(
+  booking: BookingData
+): Promise<{ ok: boolean; record?: BookingData; error?: string }> {
+  const { user, error: authError } = await ensureAnonymousUserWithStatus();
+  if (!user) {
+    return {
+      ok: false,
+      error: authError || 'Não foi possível autenticar no Firebase para enviar o pré-agendamento.',
+    };
+  }
+
+  const id = booking.id || `VG-${Date.now().toString(36).toUpperCase()}`;
+  const record: BookingData = stripUndefined<BookingData>({
+    ...booking,
+    id,
+    createdAt: booking.createdAt || new Date().toISOString(),
+    status: booking.status || 'Pendente',
+    bookingCategory:
+      booking.bookingCategory ||
+      (booking.agenciaOuDireto === 'Direto'
+        ? 'pedagogico_escola'
+        : 'pedagogico_agencia'),
+    ownerUid: user.uid,
+  });
+
+  try {
+    await setDoc(doc(db, 'bookings', id), record);
+  } catch (err) {
+    console.error('Firestore saveNewBookingAsync error:', err);
+    return { ok: false, error: formatFirebaseError(err) };
+  }
+
+  const list = loadBookings();
+  const updatedList = [record, ...list.filter((b) => b.id !== id)];
+  localStorage.setItem(BOOKINGS_KEY, JSON.stringify(updatedList));
+  applyBookingToOccupancy(record);
+  notifySync();
+
+  return { ok: true, record };
 }
 
 export function updateBookingRecord(updated: BookingData): void {
@@ -485,8 +549,8 @@ export function updateBookingRecord(updated: BookingData): void {
 
   if (updated.id) {
     void ensureAnonymousUser().then(() => {
-      setDoc(doc(db, 'bookings', updated.id!), updated, { merge: true }).catch((err) => {
-        console.warn('Firestore updateBookingRecord error:', err);
+      setDoc(doc(db, 'bookings', updated.id!), stripUndefined(updated), { merge: true }).catch((err) => {
+        console.error('Firestore updateBookingRecord error:', err);
       });
     });
   }
@@ -672,12 +736,12 @@ export function savePackages(packages: PackageOption[]): void {
 
   void ensureAnonymousUser().then(() => {
     nextPublic.forEach((pkg) => {
-      setDoc(doc(db, 'packages', pkg.id), pkg).catch((err) => {
+      setDoc(doc(db, 'packages', pkg.id), stripUndefined(pkg)).catch((err) => {
         console.warn('Firestore savePackage error:', err);
       });
     });
     nextAgency.forEach((pkg) => {
-      setDoc(doc(db, 'agency_packages', pkg.id), pkg).catch((err) => {
+      setDoc(doc(db, 'agency_packages', pkg.id), stripUndefined(pkg)).catch((err) => {
         console.warn('Firestore saveAgencyPackage error:', err);
       });
     });
@@ -751,7 +815,7 @@ export function saveAgencyAccess(agency: AgencyAccess): void {
   notifySync();
 
   void ensureAnonymousUser().then(() => {
-    setDoc(doc(db, 'agency_access', cleanAgency.id), cleanAgency).catch((err) => {
+    setDoc(doc(db, 'agency_access', cleanAgency.id), stripUndefined(cleanAgency)).catch((err) => {
       console.warn('Firestore saveAgencyAccess error:', err);
     });
     if (prev && prev.codigo && prev.codigo !== cleanAgency.codigo) {
@@ -814,12 +878,47 @@ export function submitAgencyFirstAccess(
   notifySync();
 
   void ensureAnonymousUser().then(() => {
-    setDoc(doc(db, 'agency_requests', req.id), req).catch((err) => {
-      console.warn('Firestore submitAgencyFirstAccess error:', err);
+    setDoc(doc(db, 'agency_requests', req.id), stripUndefined(req)).catch((err) => {
+      console.error('Firestore submitAgencyFirstAccess error:', err);
     });
   });
 
   return req;
+}
+
+export async function submitAgencyFirstAccessAsync(
+  data: Omit<AgencyRequest, 'id' | 'status' | 'createdAt'>
+): Promise<{ ok: boolean; request?: AgencyRequest; error?: string }> {
+  const { user, error: authError } = await ensureAnonymousUserWithStatus();
+  if (!user) {
+    return {
+      ok: false,
+      error: authError || 'Não foi possível autenticar no Firebase para enviar a solicitação.',
+    };
+  }
+
+  const req: AgencyRequest = stripUndefined<AgencyRequest>({
+    id: `AGR-${Date.now().toString(36).toUpperCase()}`,
+    nomeAgencia: data.nomeAgencia.trim(),
+    responsavel: data.responsavel.trim(),
+    telefone: data.telefone.trim(),
+    email: data.email.trim(),
+    status: 'Pendente',
+    createdAt: new Date().toISOString(),
+  });
+
+  try {
+    await setDoc(doc(db, 'agency_requests', req.id), req);
+  } catch (err) {
+    console.error('Firestore submitAgencyFirstAccessAsync error:', err);
+    return { ok: false, error: formatFirebaseError(err) };
+  }
+
+  const list = loadAgencyRequests();
+  localStorage.setItem(AGENCY_REQUESTS_KEY, JSON.stringify([req, ...list.filter((r) => r.id !== req.id)]));
+  notifySync();
+
+  return { ok: true, request: req };
 }
 
 export function updateAgencyRequestStatus(
@@ -837,7 +936,7 @@ export function updateAgencyRequestStatus(
   notifySync();
 
   void ensureAnonymousUser().then(() => {
-    setDoc(doc(db, 'agency_requests', id), updated, { merge: true }).catch(() => undefined);
+    setDoc(doc(db, 'agency_requests', id), stripUndefined(updated), { merge: true }).catch(() => undefined);
   });
 }
 
@@ -952,7 +1051,7 @@ export function saveSitePageContent(content: SitePageContent): void {
   notifySync();
 
   void ensureAnonymousUser().then(() => {
-    setDoc(doc(db, 'site_content', content.id), content).catch((err) => {
+    setDoc(doc(db, 'site_content', content.id), stripUndefined(content)).catch((err) => {
       console.warn('Firestore saveSitePageContent error:', err);
     });
   });
@@ -982,7 +1081,7 @@ export function saveFinanceTransaction(tx: FinanceTransaction): void {
   notifySync();
 
   void ensureAnonymousUser().then(() => {
-    setDoc(doc(db, 'finance_transactions', tx.id), tx).catch((err) => {
+    setDoc(doc(db, 'finance_transactions', tx.id), stripUndefined(tx)).catch((err) => {
       console.warn('Firestore saveFinanceTransaction error:', err);
     });
   });
@@ -1024,7 +1123,7 @@ export function saveInventoryItem(item: InventoryItem): void {
   notifySync();
 
   void ensureAnonymousUser().then(() => {
-    setDoc(doc(db, 'inventory_items', item.id), item).catch((err) => {
+    setDoc(doc(db, 'inventory_items', item.id), stripUndefined(item)).catch((err) => {
       console.warn('Firestore saveInventoryItem error:', err);
     });
   });
@@ -1047,15 +1146,24 @@ export function deleteInventoryItem(id: string): void {
 // ==========================================
 export function initCloudSync(options?: {
   adminMode?: boolean;
+  onError?: (context: string, message: string) => void;
 }): () => void {
   const unsubs: Unsubscribe[] = [];
   let cancelled = false;
 
-  void ensureAnonymousUser().then((user) => {
-    if (cancelled || !user) return;
+  void ensureAnonymousUserWithStatus().then(({ user, error }) => {
+    if (cancelled) return;
+    if (!user) {
+      const msg = error || 'Sessão anônima não iniciada no Firebase.';
+      console.error('Firestore initCloudSync auth error:', msg);
+      options?.onError?.('auth', msg);
+      return;
+    }
 
     const handleErr = (context: string) => (err: Error & { code?: string }) => {
-      console.warn(`Firestore listener (${context}):`, err);
+      const msg = formatFirebaseError(err);
+      console.error(`Firestore listener (${context}):`, err);
+      options?.onError?.(context, msg);
     };
 
     // Global Site Settings (WhatsApp notifications, etc.)

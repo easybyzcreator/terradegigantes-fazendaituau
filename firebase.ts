@@ -34,29 +34,71 @@ function waitForInitialAuth(): Promise<User | null> {
   });
 }
 
+export function formatFirebaseError(err: unknown): string {
+  const errorObj = err as { code?: string; message?: string } | null;
+  const code = errorObj?.code || '';
+  if (code === 'auth/operation-not-allowed') {
+    return 'Autenticação Anônima está desativada no Firebase Console (Authentication → Sign-in method → Anônimo).';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'Este domínio não está autorizado no Firebase Console (Authentication → Settings → Authorized domains).';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Falha de rede ao conectar ao Firebase. Verifique sua internet ou bloqueadores.';
+  }
+  if (code === 'permission-denied') {
+    return 'Permissão negada pelas regras do Firestore (permission-denied).';
+  }
+  if (code === 'failed-precondition') {
+    return 'Banco Firestore não configurado corretamente ou índice ausente (failed-precondition).';
+  }
+  if (code === 'not-found') {
+    return 'Banco de dados Firestore (default) não encontrado neste projeto.';
+  }
+  if (code) {
+    return `${errorObj?.message || 'Erro ao conectar ao Firebase'} (${code})`;
+  }
+  return errorObj?.message || 'Erro desconhecido ao conectar ao Firebase.';
+}
+
+export async function ensureAnonymousUserWithStatus(): Promise<{
+  user: User | null;
+  error?: string;
+}> {
+  if (auth.currentUser) return { user: auth.currentUser };
+  try {
+    const existing = await waitForInitialAuth();
+    if (existing) return { user: existing };
+    const cred = await signInAnonymously(auth);
+    return { user: cred.user };
+  } catch (err) {
+    console.error('Firebase anonymous auth error:', err);
+    return { user: null, error: formatFirebaseError(err) };
+  }
+}
+
 export async function ensureAnonymousUser(): Promise<User | null> {
   if (auth.currentUser) return auth.currentUser;
   if (!authInitPromise) {
     authInitPromise = (async () => {
-      try {
-        const existing = await waitForInitialAuth();
-        if (existing) return existing;
-        const cred = await signInAnonymously(auth);
-        return cred.user;
-      } catch (err) {
-        console.warn('Firebase anonymous auth error:', err);
-        return null;
-      } finally {
-        authInitPromise = null;
-      }
+      const { user } = await ensureAnonymousUserWithStatus();
+      authInitPromise = null;
+      return user;
     })();
   }
   return authInitPromise;
 }
 
-export async function registerAdminAccess(passcode: string): Promise<boolean> {
-  const user = await ensureAnonymousUser();
-  if (!user) return false;
+export async function registerAdminAccessWithStatus(
+  passcode: string
+): Promise<{ ok: boolean; error?: string }> {
+  const { user, error } = await ensureAnonymousUserWithStatus();
+  if (!user) {
+    return {
+      ok: false,
+      error: error || 'Não foi possível iniciar a sessão anônima no Firebase.',
+    };
+  }
   try {
     await setDoc(
       doc(db, 'admins', user.uid),
@@ -67,9 +109,14 @@ export async function registerAdminAccess(passcode: string): Promise<boolean> {
       },
       { merge: true }
     );
-    return true;
+    return { ok: true };
   } catch (err) {
-    console.warn('Admin Firestore registration error:', err);
-    return false;
+    console.error('Admin Firestore registration error:', err);
+    return { ok: false, error: formatFirebaseError(err) };
   }
+}
+
+export async function registerAdminAccess(passcode: string): Promise<boolean> {
+  const res = await registerAdminAccessWithStatus(passcode);
+  return res.ok;
 }

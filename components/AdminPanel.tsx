@@ -110,7 +110,7 @@ import {
   maskCurrencyInputBR,
   parseCurrencyInputBR,
 } from '../utils/formatters';
-import { registerAdminAccess } from '../firebase';
+import { registerAdminAccessWithStatus } from '../firebase';
 import SignaturePad from './SignaturePad';
 
 const ADMIN_PASSWORD = 'admin123';
@@ -180,6 +180,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  const [cloudError, setCloudError] = useState('');
+  const [syncRetryKey, setSyncRetryKey] = useState(0);
 
   const [activeAdminTab, setActiveAdminTab] = useState<AdminTab>('bookings');
 
@@ -321,10 +323,25 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
   // Connect Firebase anonymous session + Firestore real-time sync when authenticated
   useEffect(() => {
     if (!authenticated) return;
+    let cancelled = false;
     let unsubCloud: (() => void) | undefined;
+    setCloudError('');
 
-    void registerAdminAccess(ADMIN_PASSWORD).then(() => {
-      unsubCloud = initCloudSync({ adminMode: true });
+    void registerAdminAccessWithStatus(ADMIN_PASSWORD).then((res) => {
+      if (cancelled) return;
+      if (!res.ok) {
+        setCloudError(
+          `Não foi possível conectar ao Firebase: ${res.error || 'verifique as regras e autenticação.'}`
+        );
+        return;
+      }
+      unsubCloud = initCloudSync({
+        adminMode: true,
+        onError: (context, message) => {
+          if (cancelled) return;
+          setCloudError(`Erro ao sincronizar (${context}): ${message}`);
+        },
+      });
       const existingBookings = loadBookings();
       if (existingBookings.length > 0) {
         recomputeAndSyncAllOccupancy(existingBookings);
@@ -332,9 +349,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
     });
 
     return () => {
+      cancelled = true;
       unsubCloud?.();
     };
-  }, [authenticated]);
+  }, [authenticated, syncRetryKey]);
 
   // Reload availability when switching category
   useEffect(() => {
@@ -407,7 +425,14 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
     } catch {
       // ignore storage errors
     }
-    await registerAdminAccess(ADMIN_PASSWORD);
+    const res = await registerAdminAccessWithStatus(ADMIN_PASSWORD);
+    if (!res.ok) {
+      setCloudError(
+        `Não foi possível conectar ao Firebase: ${res.error || 'verifique as regras e autenticação.'}`
+      );
+    } else {
+      setCloudError('');
+    }
     setAuthenticated(true);
     setAuthError('');
     setPasswordInput('');
@@ -1316,6 +1341,21 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
 
       {/* Main Workspace */}
       <main className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {cloudError && (
+          <div className="mb-6 bg-red-50 border border-red-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
+            <div className="flex items-start gap-2.5 text-sm text-red-800">
+              <AlertTriangle size={18} className="text-red-600 flex-shrink-0 mt-0.5" />
+              <span className="font-semibold">{cloudError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSyncRetryKey((k) => k + 1)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex-shrink-0 transition-colors"
+            >
+              <RefreshCw size={14} /> Tentar reconectar
+            </button>
+          </div>
+        )}
         {/* ======================== TAB 1: BOOKINGS ======================== */}
         {activeAdminTab === 'bookings' ? (
           <div className="space-y-6">
