@@ -97,7 +97,8 @@ service cloud.firestore {
 
     // Gestão completa de Agências (exclusivo Admin)
     match /agency_access/{agencyId} {
-      allow read, write: if isAdmin() && isValidId(agencyId);
+      allow read: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(agencyId);
     }
 
     // Validação pontual por código exato (bloqueia listagem pública de códigos/contatos)
@@ -115,25 +116,28 @@ service cloud.firestore {
         && incoming().nomeAgencia is string && incoming().nomeAgencia.size() >= 1
         && incoming().telefone is string && incoming().telefone.size() >= 1
         && incoming().email is string && incoming().email.size() >= 3;
-      allow read, update, delete: if isAdmin() && isValidId(reqId);
+      allow read: if isAdmin();
+      allow update, delete: if isAdmin() && isValidId(reqId);
     }
 
     // Agendamentos
     match /bookings/{bookingId} {
       allow create: if isSignedIn() && isValidId(bookingId) && isValidBookingCreate(incoming());
       allow get: if isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid);
-      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin();
       allow update, delete: if isAdmin() && isValidId(bookingId);
     }
 
     // Financeiro (exclusivo Admin)
     match /finance_transactions/{txId} {
-      allow read, write: if isAdmin() && isValidId(txId);
+      allow read: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(txId);
     }
 
     // Controle de Estoque (exclusivo Admin)
     match /inventory_items/{itemId} {
-      allow read, write: if isAdmin() && isValidId(itemId);
+      allow read: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(itemId);
     }
   }
 }

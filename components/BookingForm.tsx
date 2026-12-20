@@ -43,6 +43,7 @@ import {
   loadAdminSettings,
   loadAvailability,
   loadOccupancyMap,
+  loadPackages,
   loadPublicSchoolPackages,
   parseDateBR,
   saveNewBookingAsync,
@@ -452,20 +453,8 @@ const BookingForm: React.FC<BookingFormProps> = ({
     setFormData({
       ...INITIAL_FORM_STATE,
       agenciaOuDireto: initialCategory === 'pedagogico_escola' ? 'Direto' : 'Agência',
-      responsavel:
-        initialCategory === 'pedagogico_agencia' && unlockedAgency
-          ? unlockedAgency.responsavel
-          : '',
-      telefone:
-        initialCategory === 'pedagogico_agencia' && unlockedAgency
-          ? unlockedAgency.telefone
-          : '',
-      email:
-        initialCategory === 'pedagogico_agencia' && unlockedAgency
-          ? unlockedAgency.email
-          : '',
     });
-  }, [initialCategory, initialFocus, unlockedAgency]);
+  }, [initialCategory, initialFocus]);
 
   useEffect(() => {
     setAvailability(loadAvailability(availabilityCategory));
@@ -478,9 +467,11 @@ const BookingForm: React.FC<BookingFormProps> = ({
       setSchoolPackages(loadPublicSchoolPackages());
       setAdminSettings(loadAdminSettings());
       if (unlockedAgency) {
-        void fetchAgencyPackagesAfterUnlock().then((pkgs) => {
-          setAgencyPackages(pkgs);
-        });
+        setAgencyPackages(
+          loadPackages().filter(
+            (p) => p.ativo && (p.publicoAlvo === 'agencia' || p.publicoAlvo === 'ambos')
+          )
+        );
       }
     });
   }, [availabilityCategory, unlockedAgency]);
@@ -604,9 +595,11 @@ const BookingForm: React.FC<BookingFormProps> = ({
       responsavel:
         cat === 'pedagogico_agencia' && unlockedAgency ? unlockedAgency.responsavel : '',
       telefone:
-        cat === 'pedagogico_agencia' && unlockedAgency ? unlockedAgency.telefone : '',
+        cat === 'pedagogico_agencia' && unlockedAgency
+          ? formatPhoneBR(unlockedAgency.telefone)
+          : '',
       email: cat === 'pedagogico_agencia' && unlockedAgency ? unlockedAgency.email : '',
-      tipoEvento: cat === 'cafe_colonial' ? 'Café Colonial em Família' : '',
+      tipoEvento: cat === 'cafe_colonial' ? 'Café Colonial' : '',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -642,7 +635,7 @@ const BookingForm: React.FC<BookingFormProps> = ({
       ...prev,
       agenciaOuDireto: 'Agência',
       responsavel: prev.responsavel || verifiedAgency.responsavel,
-      telefone: prev.telefone || verifiedAgency.telefone,
+      telefone: prev.telefone || formatPhoneBR(verifiedAgency.telefone),
       email: prev.email || verifiedAgency.email,
       pacoteEscolhido: '',
     }));
@@ -723,13 +716,26 @@ const BookingForm: React.FC<BookingFormProps> = ({
   };
 
   const handleNestedChange = (category: 'numPrevistos', field: string, value: string) => {
+    const digits = value.replace(/\D/g, '');
     setSubmitError('');
     setFormData((prev) => ({
       ...prev,
       [category]: {
         ...(prev[category] || { alunos: 0, professores: 0, monitores: 0, motoristas: 0 }),
-        [field]: Number(value) || 0,
+        [field]: digits === '' ? 0 : Number(digits),
       },
+    }));
+  };
+
+  const handleGuestDigitsChange = (
+    field: 'convidadosCriancas' | 'convidadosAdultos',
+    rawValue: string
+  ) => {
+    const digits = rawValue.replace(/\D/g, '');
+    setSubmitError('');
+    setFormData((prev) => ({
+      ...prev,
+      [field]: digits === '' ? 0 : Number(digits),
     }));
   };
 
@@ -772,6 +778,11 @@ const BookingForm: React.FC<BookingFormProps> = ({
       return;
     }
 
+    if (!isPedagogico && (Number(formData.convidadosAdultos) || 0) < 1) {
+      setSubmitError('Informe ao menos 1 adulto na quantidade de convidados.');
+      return;
+    }
+
     const resolvedHorario =
       formData.horario ||
       filteredHorarios[0] ||
@@ -802,7 +813,8 @@ const BookingForm: React.FC<BookingFormProps> = ({
           : formData.tipoEvento || 'Café Colonial',
       horario: resolvedHorario,
       faixaEtaria: formData.faixaEtaria || '',
-      tipoEvento: formData.tipoEvento || '',
+      tipoEvento:
+        selectedCategory === 'cafe_colonial' ? 'Café Colonial' : formData.tipoEvento || '',
       duracaoEvento: formData.duracaoEvento || '',
       convidadosCriancas: Number(formData.convidadosCriancas) || 0,
       convidadosAdultos: Number(formData.convidadosAdultos) || 0,
@@ -1127,61 +1139,51 @@ const BookingForm: React.FC<BookingFormProps> = ({
                 />
               </div>
 
-              <div className="flex flex-col">
-                <label className="text-xs font-bold text-gray-500 uppercase mb-1">
-                  Tipo de Evento
-                </label>
-                <select
-                  required
-                  name="tipoEvento"
-                  value={formData.tipoEvento || ''}
-                  onChange={handleInputChange}
-                  className="border-b-2 border-gray-200 focus:border-terra-lime outline-none py-2 transition-colors bg-transparent"
-                >
-                  <option value="">Selecione...</option>
-                  {isEventos ? (
-                    <>
+              {isEventos ? (
+                <>
+                  <div className="flex flex-col">
+                    <label className="text-xs font-bold text-gray-500 uppercase mb-1">
+                      Tipo de Evento
+                    </label>
+                    <select
+                      required
+                      name="tipoEvento"
+                      value={formData.tipoEvento || ''}
+                      onChange={handleInputChange}
+                      className="border-b-2 border-gray-200 focus:border-terra-lime outline-none py-2 transition-colors bg-white text-gray-800"
+                    >
+                      <option value="">Selecione...</option>
+                      <option value="Confraternização">Confraternização</option>
                       <option value="Aniversário">Aniversário</option>
                       <option value="Casamento">Casamento</option>
-                      <option value="Confraternização">Confraternização</option>
-                      <option value="Evento Corporativo">Evento Corporativo</option>
                       <option value="Outro">Outro</option>
-                    </>
-                  ) : (
-                    <>
-                      <option value="Café Colonial em Família">Café Colonial em Família</option>
-                      <option value="Aniversário / Comemoração">Aniversário / Comemoração</option>
-                      <option value="Grupo / Excursão">Grupo / Excursão</option>
-                      <option value="Outro">Outro</option>
-                    </>
-                  )}
-                </select>
-              </div>
+                    </select>
+                  </div>
 
-              {isEventos ? (
-                <div className="flex flex-col">
-                  <label className="text-xs font-bold text-gray-500 uppercase mb-1 flex items-center gap-1">
-                    <Clock size={13} className="text-terra-lime" /> Duração do Evento
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    name="duracaoEvento"
-                    value={formData.duracaoEvento || ''}
-                    onChange={handleInputChange}
-                    placeholder="Ex: 4 horas, 6 horas ou dia todo"
-                    className="border-b-2 border-gray-200 focus:border-terra-lime outline-none py-2 transition-colors"
-                  />
-                </div>
+                  <div className="flex flex-col">
+                    <label className="text-xs font-bold text-gray-500 uppercase mb-1 flex items-center gap-1">
+                      <Clock size={13} className="text-terra-lime" /> Duração do Evento
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      name="duracaoEvento"
+                      value={formData.duracaoEvento || ''}
+                      onChange={handleInputChange}
+                      placeholder="Ex: 4 horas, 6 horas ou dia todo"
+                      className="border-b-2 border-gray-200 focus:border-terra-lime outline-none py-2 transition-colors"
+                    />
+                  </div>
+                </>
               ) : (
-                <div className="flex flex-col">
+                <div className="flex flex-col md:col-span-2">
                   <label className="text-xs font-bold text-gray-500 uppercase mb-1">Horário</label>
                   <select
                     name="horario"
                     value={formData.horario || availableHorarios[0] || ''}
                     onChange={handleInputChange}
                     disabled={!selectedDayAvailability}
-                    className="border-b-2 border-gray-200 focus:border-terra-lime outline-none py-2 transition-colors bg-transparent disabled:text-gray-400"
+                    className="border-b-2 border-gray-200 focus:border-terra-lime outline-none py-2 transition-colors bg-white text-gray-800 disabled:text-gray-400"
                   >
                     {!selectedDayAvailability ? (
                       <option value="">Selecione um domingo disponível</option>
@@ -1228,17 +1230,15 @@ const BookingForm: React.FC<BookingFormProps> = ({
                     Crianças
                   </label>
                   <input
-                    required
-                    type="number"
-                    min={0}
-                    value={formData.convidadosCriancas ?? 0}
-                    onChange={(e) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        convidadosCriancas: Number(e.target.value) || 0,
-                      }))
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={
+                      formData.convidadosCriancas ? String(formData.convidadosCriancas) : ''
                     }
-                    className="w-full border border-gray-200 rounded-lg p-2.5 text-center text-lg font-bold text-terra-green outline-none focus:border-terra-lime"
+                    onChange={(e) => handleGuestDigitsChange('convidadosCriancas', e.target.value)}
+                    placeholder="0"
+                    className="w-full border border-gray-200 rounded-lg p-2.5 text-center text-lg font-bold text-terra-green outline-none focus:border-terra-lime placeholder:text-gray-300"
                   />
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-gray-200">
@@ -1247,16 +1247,13 @@ const BookingForm: React.FC<BookingFormProps> = ({
                   </label>
                   <input
                     required
-                    type="number"
-                    min={1}
-                    value={formData.convidadosAdultos ?? 0}
-                    onChange={(e) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        convidadosAdultos: Number(e.target.value) || 0,
-                      }))
-                    }
-                    className="w-full border border-gray-200 rounded-lg p-2.5 text-center text-lg font-bold text-terra-green outline-none focus:border-terra-lime"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]+"
+                    value={formData.convidadosAdultos ? String(formData.convidadosAdultos) : ''}
+                    onChange={(e) => handleGuestDigitsChange('convidadosAdultos', e.target.value)}
+                    placeholder="0"
+                    className="w-full border border-gray-200 rounded-lg p-2.5 text-center text-lg font-bold text-terra-green outline-none focus:border-terra-lime placeholder:text-gray-300"
                   />
                 </div>
               </div>
@@ -1284,6 +1281,15 @@ const BookingForm: React.FC<BookingFormProps> = ({
                     : 'Ex: idades das crianças, restrições alimentares ou comemoração especial...'
                 }
                 className="bg-gray-50 border border-gray-200 rounded-xl p-4 focus:border-terra-lime outline-none resize-none"
+              />
+            </div>
+
+            <div className="pt-4 border-t border-gray-100">
+              <SignaturePad
+                label="ASSINATURA (Confirmação da data e aceite dos termos)"
+                onSave={(data) =>
+                  setFormData((prev) => ({ ...prev, assinaturaConfirmacao: data }))
+                }
               />
             </div>
 
@@ -1739,6 +1745,7 @@ const BookingForm: React.FC<BookingFormProps> = ({
                   required
                   type="text"
                   name="nomeEscola"
+                  autoComplete="off"
                   value={formData.nomeEscola || ''}
                   onChange={handleInputChange}
                   className="border-b-2 border-gray-200 focus:border-terra-lime outline-none py-2 transition-colors"
@@ -1776,9 +1783,10 @@ const BookingForm: React.FC<BookingFormProps> = ({
             )}
 
             {activePackages.length === 0 ? (
-              <div className="bg-gray-50 border border-gray-200 rounded-2xl p-6 text-center text-sm text-gray-500">
-                Nenhum roteiro disponível no momento. Entre em contato pelo WhatsApp (11)
-                99360-8808.
+              <div className="bg-gray-50 border border-gray-200 rounded-2xl p-6 text-center text-sm text-gray-600">
+                {selectedCategory === 'pedagogico_agencia'
+                  ? 'Nenhum roteiro disponível para agências no momento. Entre em contato pelo WhatsApp (11) 99360-8808.'
+                  : 'Nenhum roteiro disponível no momento. Entre em contato pelo WhatsApp (11) 99360-8808.'}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1956,12 +1964,17 @@ const BookingForm: React.FC<BookingFormProps> = ({
                       {field === 'motoristas' ? ' (não conta no limite)' : ''}
                     </label>
                     <input
-                      type="number"
-                      min={0}
-                      value={formData.numPrevistos?.[field] || ''}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      value={
+                        formData.numPrevistos?.[field]
+                          ? String(formData.numPrevistos[field])
+                          : ''
+                      }
                       onChange={(e) => handleNestedChange('numPrevistos', field, e.target.value)}
                       placeholder="0"
-                      className="bg-white border border-gray-200 rounded-lg p-2 text-center focus:border-terra-lime outline-none font-bold"
+                      className="bg-white border border-gray-200 rounded-lg p-2 text-center focus:border-terra-lime outline-none font-bold placeholder:text-gray-300"
                     />
                   </div>
                 ))}

@@ -155,6 +155,32 @@ const CATEGORY_BADGES: Record<BookingCategory, string> = {
   cafe_colonial: 'bg-amber-50 text-amber-800 border-amber-200',
 };
 
+const CATEGORY_CALENDAR_STYLES: Record<
+  BookingCategory,
+  { card: string; dot: string; label: string }
+> = {
+  pedagogico_escola: {
+    card: 'border-emerald-400 bg-emerald-50/75 hover:bg-emerald-50 text-emerald-950',
+    dot: 'bg-emerald-500',
+    label: 'Escola',
+  },
+  pedagogico_agencia: {
+    card: 'border-sky-400 bg-sky-50/75 hover:bg-sky-50 text-sky-950',
+    dot: 'bg-sky-500',
+    label: 'Agência',
+  },
+  eventos: {
+    card: 'border-purple-400 bg-purple-50/75 hover:bg-purple-50 text-purple-950',
+    dot: 'bg-purple-500',
+    label: 'Eventos',
+  },
+  cafe_colonial: {
+    card: 'border-amber-400 bg-amber-50/75 hover:bg-amber-50 text-amber-950',
+    dot: 'bg-amber-500',
+    label: 'Café Colonial',
+  },
+};
+
 const PAYMENT_METHODS: PaymentMethod[] = ['Dinheiro', 'PIX', 'Cartão', 'Depósito', 'Cheque'];
 
 type AdminTab = 'bookings' | 'availability' | 'packages' | 'agencies' | 'pages' | 'finance';
@@ -199,6 +225,14 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
   const [editingBooking, setEditingBooking] = useState<BookingData | null>(null);
   const [saveFeedback, setSaveFeedback] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [bookingsViewMode, setBookingsViewMode] = useState<'list' | 'week' | 'month'>('week');
+  const [bookingCalAnchor, setBookingCalAnchor] = useState<Date>(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  });
+  const [calendarModalBookingId, setCalendarModalBookingId] = useState<string | null>(null);
+  const [editingClientInfo, setEditingClientInfo] = useState(false);
 
   // Availability state
   const [availCategory, setAvailCategory] = useState<AvailabilityCategory>('pedagogico');
@@ -239,7 +273,19 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
     ativo: true,
   };
   const [packageForm, setPackageForm] = useState<Omit<PackageOption, 'id'>>(emptyPackageForm);
-  const [editingPackageId, setEditingPackageId] = useState<string | null>(null);
+  const [useForSchool, setUseForSchool] = useState(true);
+  const [useForAgency, setUseForAgency] = useState(true);
+  const [samePricesForBoth, setSamePricesForBoth] = useState(false);
+  const emptyAgencyPriceForm = {
+    valorAluno: 0,
+    valorProfessor: 0,
+    valorMonitor: 0,
+    valorMotorista: 0,
+    cortesias: '',
+    observacaoValor: '',
+  };
+  const [agencyPriceForm, setAgencyPriceForm] = useState(emptyAgencyPriceForm);
+  const [editingGroupKey, setEditingGroupKey] = useState<string | null>(null);
   const [packageFeedback, setPackageFeedback] = useState('');
   const [confirmDeletePkgId, setConfirmDeletePkgId] = useState<string | null>(null);
 
@@ -339,7 +385,12 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
         adminMode: true,
         onError: (context, message) => {
           if (cancelled) return;
-          setCloudError(`Erro ao sincronizar (${context}): ${message}`);
+          const entry = `${context}: ${message}`;
+          setCloudError((prev) => {
+            if (!prev) return `Erro ao sincronizar — ${entry}`;
+            if (prev.includes(`${context}:`)) return prev;
+            return `${prev} | ${entry}`;
+          });
         },
       });
       const existingBookings = loadBookings();
@@ -413,6 +464,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
     setSaveFeedback('');
   }, [selectedBookingId, bookings]);
 
+  // Only exit client-info editing mode when switching to a different booking
+  useEffect(() => {
+    setEditingClientInfo(false);
+  }, [selectedBookingId]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (passwordInput !== ADMIN_PASSWORD) {
@@ -480,6 +536,83 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
     });
   }, [bookings, searchTerm, statusFilter, categoryFilter]);
 
+  const bookingsByDate = useMemo(() => {
+    const map = new Map<string, BookingData[]>();
+    filteredBookings.forEach((b) => {
+      const key = (b.dataAgendamento || '').trim();
+      if (!key) return;
+      const list = map.get(key) || [];
+      list.push(b);
+      map.set(key, list);
+    });
+    map.forEach((list) => {
+      list.sort((a, b) => (a.horario || '').localeCompare(b.horario || ''));
+    });
+    return map;
+  }, [filteredBookings]);
+
+  const calendarWeekDays = useMemo(() => {
+    const start = new Date(bookingCalAnchor);
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - start.getDay());
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      return d;
+    });
+  }, [bookingCalAnchor]);
+
+  const calendarMonthCells = useMemo(() => {
+    const year = bookingCalAnchor.getFullYear();
+    const month = bookingCalAnchor.getMonth();
+    const firstOfMonth = new Date(year, month, 1);
+    const start = new Date(firstOfMonth);
+    start.setDate(1 - firstOfMonth.getDay());
+
+    const lastOfMonth = new Date(year, month + 1, 0);
+    const end = new Date(lastOfMonth);
+    end.setDate(lastOfMonth.getDate() + (6 - lastOfMonth.getDay()));
+
+    const cells: { date: Date; inCurrentMonth: boolean }[] = [];
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      cells.push({
+        date: new Date(cursor),
+        inCurrentMonth: cursor.getMonth() === month,
+      });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    return cells;
+  }, [bookingCalAnchor]);
+
+  const todayDateBR = useMemo(() => {
+    const d = new Date();
+    return formatDateBR(d);
+  }, []);
+
+  const shiftBookingCalendar = (direction: -1 | 1) => {
+    setBookingCalAnchor((prev) => {
+      const next = new Date(prev);
+      if (bookingsViewMode === 'week') {
+        next.setDate(next.getDate() + direction * 7);
+      } else {
+        next.setDate(1);
+        next.setMonth(next.getMonth() + direction);
+      }
+      return next;
+    });
+  };
+
+  const openBookingInCalendarModal = (item: BookingData) => {
+    setSelectedBookingId(item.id || null);
+    setCalendarModalBookingId(item.id || null);
+  };
+
+  const bookingPeriodLabel =
+    bookingsViewMode === 'week'
+      ? `${formatDateBR(calendarWeekDays[0])} a ${formatDateBR(calendarWeekDays[6])}`
+      : `${MONTHS_PT[bookingCalAnchor.getMonth()]} ${bookingCalAnchor.getFullYear()}`;
+
   const updateNumReais = (field: keyof BookingData['numReais'], val: string) => {
     if (!editingBooking) return;
     setEditingBooking({
@@ -511,8 +644,16 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
     if (!editingBooking) return;
     updateBookingRecord(editingBooking);
     setBookings(loadBookings());
+    setEditingClientInfo(false);
     setSaveFeedback('Dados do agendamento salvos com sucesso!');
     setTimeout(() => setSaveFeedback(''), 3500);
+  };
+
+  const maskDateBRInput = (value: string) => {
+    const digits = value.replace(/\D/g, '').slice(0, 8);
+    if (digits.length <= 2) return digits;
+    if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+    return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
   };
 
   const handleDeleteBooking = (id: string) => {
@@ -768,71 +909,230 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
     }).length;
   }, [availability, today]);
 
-  const activePackagesCount = useMemo(() => {
-    return packages.filter((p) => p.ativo).length;
+  const groupedPackages = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        nome: string;
+        descricaoRoteiro: string;
+        refeicoes: string;
+        ativo: boolean;
+        schoolPkg?: PackageOption;
+        agencyPkg?: PackageOption;
+      }
+    >();
+
+    packages.forEach((pkg) => {
+      const key = pkg.nome.trim().toLowerCase();
+      const existing = map.get(key) || {
+        key,
+        nome: pkg.nome.trim(),
+        descricaoRoteiro: pkg.descricaoRoteiro,
+        refeicoes: pkg.refeicoes,
+        ativo: pkg.ativo,
+      };
+      const aud = pkg.publicoAlvo || 'escola';
+      if (aud === 'escola') {
+        existing.schoolPkg = pkg;
+        existing.nome = pkg.nome.trim();
+        existing.descricaoRoteiro = pkg.descricaoRoteiro;
+        existing.refeicoes = pkg.refeicoes;
+        existing.ativo = pkg.ativo;
+      } else if (aud === 'agencia') {
+        existing.agencyPkg = pkg;
+        if (!existing.schoolPkg) {
+          existing.nome = pkg.nome.trim();
+          existing.descricaoRoteiro = pkg.descricaoRoteiro;
+          existing.refeicoes = pkg.refeicoes;
+          existing.ativo = pkg.ativo;
+        }
+      } else {
+        // Legacy 'ambos'
+        existing.schoolPkg = existing.schoolPkg || pkg;
+        existing.agencyPkg = existing.agencyPkg || pkg;
+      }
+      map.set(key, existing);
+    });
+
+    return Array.from(map.values());
   }, [packages]);
+
+  const activePackagesCount = useMemo(() => {
+    return groupedPackages.filter((g) => g.ativo).length;
+  }, [groupedPackages]);
+
+  const resetPackageEditor = () => {
+    setEditingGroupKey(null);
+    setPackageForm(emptyPackageForm);
+    setAgencyPriceForm(emptyAgencyPriceForm);
+    setUseForSchool(true);
+    setUseForAgency(true);
+    setSamePricesForBoth(false);
+  };
 
   // Packages handlers
   const handleSavePackage = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!packageForm.nome.trim()) return;
+    const trimmedName = packageForm.nome.trim();
+    if (!trimmedName) return;
 
-    if (editingPackageId) {
-      const next = packages.map((pkg) =>
-        pkg.id === editingPackageId ? { ...packageForm, id: editingPackageId } : pkg
-      );
-      savePackages(next);
-      setPackages(next);
-      setPackageFeedback(`Pacote "${packageForm.nome}" atualizado com sucesso!`);
-    } else {
-      const created: PackageOption = {
-        ...packageForm,
-        id: `pkg-${Date.now().toString(36)}`,
-      };
-      const next = [...packages, created];
-      savePackages(next);
-      setPackages(next);
-      setPackageFeedback(`Pacote "${packageForm.nome}" adicionado aos roteiros disponíveis!`);
+    if (!useForSchool && !useForAgency) {
+      setPackageFeedback('Selecione pelo menos uma opção: Escolas ou Agências.');
+      setTimeout(() => setPackageFeedback(''), 3500);
+      return;
     }
-    setPackageForm(emptyPackageForm);
-    setEditingPackageId(null);
-    setTimeout(() => setPackageFeedback(''), 3500);
+
+    const oldGroup = editingGroupKey
+      ? groupedPackages.find((g) => g.key === editingGroupKey)
+      : undefined;
+    const matchKey = trimmedName.toLowerCase();
+    const targetGroup = groupedPackages.find((g) => g.key === matchKey);
+
+    const existingSchoolId =
+      oldGroup?.schoolPkg && oldGroup.schoolPkg.publicoAlvo !== 'ambos'
+        ? oldGroup.schoolPkg.id
+        : targetGroup?.schoolPkg && targetGroup.schoolPkg.publicoAlvo !== 'ambos'
+          ? targetGroup.schoolPkg.id
+          : undefined;
+    const existingAgencyId =
+      oldGroup?.agencyPkg && oldGroup.agencyPkg.publicoAlvo !== 'ambos'
+        ? oldGroup.agencyPkg.id
+        : targetGroup?.agencyPkg && targetGroup.agencyPkg.publicoAlvo !== 'ambos'
+          ? targetGroup.agencyPkg.id
+          : undefined;
+
+    const idsToRemove = new Set<string>();
+    if (oldGroup?.schoolPkg) idsToRemove.add(oldGroup.schoolPkg.id);
+    if (oldGroup?.agencyPkg) idsToRemove.add(oldGroup.agencyPkg.id);
+    if (targetGroup?.schoolPkg) idsToRemove.add(targetGroup.schoolPkg.id);
+    if (targetGroup?.agencyPkg) idsToRemove.add(targetGroup.agencyPkg.id);
+
+    const baseFields = {
+      nome: trimmedName,
+      descricaoRoteiro: packageForm.descricaoRoteiro,
+      refeicoes: packageForm.refeicoes,
+      ativo: packageForm.ativo,
+    };
+
+    const next = packages.filter((p) => !idsToRemove.has(p.id));
+    const ts = Date.now().toString(36);
+
+    if (useForSchool) {
+      next.push({
+        ...baseFields,
+        id: existingSchoolId || `pkg-${ts}`,
+        valorAluno: packageForm.valorAluno,
+        valorProfessor: packageForm.valorProfessor,
+        valorMonitor: packageForm.valorMonitor,
+        valorMotorista: packageForm.valorMotorista,
+        cortesias: packageForm.cortesias || '',
+        observacaoValor: packageForm.observacaoValor || '',
+        publicoAlvo: 'escola',
+      });
+    }
+
+    if (useForAgency) {
+      const agSource = useForSchool && samePricesForBoth ? packageForm : agencyPriceForm;
+      next.push({
+        ...baseFields,
+        id: existingAgencyId || `pkg-ag-${ts}`,
+        valorAluno: agSource.valorAluno,
+        valorProfessor: agSource.valorProfessor,
+        valorMonitor: agSource.valorMonitor,
+        valorMotorista: agSource.valorMotorista,
+        cortesias: agSource.cortesias || '',
+        observacaoValor: agSource.observacaoValor || '',
+        publicoAlvo: 'agencia',
+      });
+    }
+
+    savePackages(next);
+    setPackages(next);
+    const destLabel =
+      useForSchool && useForAgency
+        ? 'Escolas e Agências'
+        : useForSchool
+          ? 'Escolas'
+          : 'Agências';
+    setPackageFeedback(
+      editingGroupKey
+        ? `Roteiro "${trimmedName}" atualizado para ${destLabel}!`
+        : `Roteiro "${trimmedName}" salvo para ${destLabel}!`
+    );
+    resetPackageEditor();
+    setTimeout(() => setPackageFeedback(''), 4000);
   };
 
-  const handleStartEditPackage = (pkg: PackageOption) => {
-    setEditingPackageId(pkg.id);
+  const handleStartEditPackageGroup = (group: (typeof groupedPackages)[number]) => {
+    const hasSchool = Boolean(group.schoolPkg);
+    const hasAgency = Boolean(group.agencyPkg);
+    const srcPkg = group.schoolPkg || group.agencyPkg;
+    if (!srcPkg) return;
+
+    setEditingGroupKey(group.key);
+    setUseForSchool(hasSchool);
+    setUseForAgency(hasAgency);
+    setSamePricesForBoth(false);
+
     setPackageForm({
-      nome: pkg.nome,
-      descricaoRoteiro: pkg.descricaoRoteiro,
-      refeicoes: pkg.refeicoes,
-      valorAluno: pkg.valorAluno,
-      valorProfessor: pkg.valorProfessor,
-      valorMonitor: pkg.valorMonitor,
-      valorMotorista: pkg.valorMotorista,
-      cortesias: pkg.cortesias || '',
-      observacaoValor: pkg.observacaoValor || '',
-      publicoAlvo: pkg.publicoAlvo || 'escola',
-      ativo: pkg.ativo,
+      nome: group.nome,
+      descricaoRoteiro: group.descricaoRoteiro,
+      refeicoes: group.refeicoes,
+      valorAluno: group.schoolPkg ? group.schoolPkg.valorAluno : 0,
+      valorProfessor: group.schoolPkg ? group.schoolPkg.valorProfessor : 0,
+      valorMonitor: group.schoolPkg ? group.schoolPkg.valorMonitor : 0,
+      valorMotorista: group.schoolPkg ? group.schoolPkg.valorMotorista : 0,
+      cortesias: group.schoolPkg?.cortesias || '',
+      observacaoValor: group.schoolPkg?.observacaoValor || '',
+      publicoAlvo: 'escola',
+      ativo: group.ativo,
     });
+
+    if (group.agencyPkg) {
+      setAgencyPriceForm({
+        valorAluno: group.agencyPkg.valorAluno,
+        valorProfessor: group.agencyPkg.valorProfessor,
+        valorMonitor: group.agencyPkg.valorMonitor,
+        valorMotorista: group.agencyPkg.valorMotorista,
+        cortesias: group.agencyPkg.cortesias || '',
+        observacaoValor: group.agencyPkg.observacaoValor || '',
+      });
+    } else {
+      setAgencyPriceForm({
+        valorAluno: 0,
+        valorProfessor: 0,
+        valorMonitor: 0,
+        valorMotorista: 0,
+        cortesias: group.schoolPkg?.cortesias || '',
+        observacaoValor: group.schoolPkg?.observacaoValor || '',
+      });
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleTogglePackageActive = (id: string) => {
-    const next = packages.map((p) => (p.id === id ? { ...p, ativo: !p.ativo } : p));
+  const handleTogglePackageGroupActive = (group: (typeof groupedPackages)[number]) => {
+    const targetIds = new Set<string>();
+    if (group.schoolPkg) targetIds.add(group.schoolPkg.id);
+    if (group.agencyPkg) targetIds.add(group.agencyPkg.id);
+    const nextActive = !group.ativo;
+    const next = packages.map((p) => (targetIds.has(p.id) ? { ...p, ativo: nextActive } : p));
     savePackages(next);
     setPackages(next);
   };
 
-  const handleDeletePackage = (id: string) => {
-    const next = packages.filter((p) => p.id !== id);
+  const handleDeletePackageGroup = (group: (typeof groupedPackages)[number]) => {
+    const targetIds = new Set<string>();
+    if (group.schoolPkg) targetIds.add(group.schoolPkg.id);
+    if (group.agencyPkg) targetIds.add(group.agencyPkg.id);
+    const next = packages.filter((p) => !targetIds.has(p.id));
     savePackages(next);
     setPackages(next);
     setConfirmDeletePkgId(null);
-    if (editingPackageId === id) {
-      setEditingPackageId(null);
-      setPackageForm(emptyPackageForm);
+    if (editingGroupKey === group.key) {
+      resetPackageEditor();
     }
-    setPackageFeedback('Pacote removido.');
+    setPackageFeedback('Roteiro removido.');
     setTimeout(() => setPackageFeedback(''), 3000);
   };
 
@@ -1415,32 +1715,61 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                 </div>
               </div>
 
-              {/* Category Filter */}
-              <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-gray-100">
-                <span className="text-[11px] font-bold uppercase text-gray-400 mr-1">
-                  Categoria:
-                </span>
-                {(
-                  [
-                    ['TODOS', 'Todas'],
-                    ['PEDAGOGICO', 'Turismo Pedagógico'],
-                    ['EVENTOS', 'Eventos (Sábados)'],
-                    ['CAFE_COLONIAL', 'Café Colonial (Domingos)'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setCategoryFilter(key)}
-                    className={`px-3 py-1 rounded-xl text-xs font-bold border transition-colors ${
-                      categoryFilter === key
-                        ? 'bg-terra-lime text-white border-terra-lime'
-                        : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+              {/* Category Filter + View Switcher */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-gray-100">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold uppercase text-gray-400 mr-1">
+                    Categoria:
+                  </span>
+                  {(
+                    [
+                      ['TODOS', 'Todas'],
+                      ['PEDAGOGICO', 'Turismo Pedagógico'],
+                      ['EVENTOS', 'Eventos (Sábados)'],
+                      ['CAFE_COLONIAL', 'Café Colonial (Domingos)'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setCategoryFilter(key)}
+                      className={`px-3 py-1 rounded-xl text-xs font-bold border transition-colors ${
+                        categoryFilter === key
+                          ? 'bg-terra-lime text-white border-terra-lime'
+                          : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl self-start sm:self-auto flex-shrink-0">
+                  {(
+                    [
+                      ['list', 'Lista', <ClipboardList key="i-list" size={14} />],
+                      ['week', 'Semanal', <Calendar key="i-week" size={14} />],
+                      ['month', 'Mensal', <Calendar key="i-month" size={14} />],
+                    ] as const
+                  ).map(([mode, label, icon]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => {
+                        setBookingsViewMode(mode);
+                        if (mode === 'list') setCalendarModalBookingId(null);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        bookingsViewMode === mode
+                          ? 'bg-terra-green text-white shadow-sm'
+                          : 'text-gray-600 hover:text-terra-green hover:bg-white/60'
+                      }`}
+                    >
+                      {icon}
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -1456,78 +1785,25 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                {/* Bookings List */}
-                <div className="lg:col-span-4 space-y-3 print:hidden">
-                  {filteredBookings.length === 0 ? (
-                    <div className="bg-white rounded-2xl p-6 text-center border border-gray-200 text-sm text-gray-500">
-                      Nenhum agendamento encontrado com os filtros atuais.
-                    </div>
-                  ) : (
-                    filteredBookings.map((item) => {
-                      const isSelected = item.id === selectedBookingId;
-                      const st = item.status || 'Pendente';
-                      const cat = getBookingCategory(item);
-                      const isSocialEvent = cat === 'eventos' || cat === 'cafe_colonial';
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => setSelectedBookingId(item.id || null)}
-                          className={`w-full text-left p-4 rounded-2xl border transition-all ${
-                            isSelected
-                              ? 'bg-white border-terra-green ring-2 ring-terra-green/20 shadow-md'
-                              : 'bg-white border-gray-200 hover:border-terra-lime shadow-sm'
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2 mb-1.5">
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${CATEGORY_BADGES[cat]}`}
-                            >
-                              {CATEGORY_LABELS[cat]}
-                            </span>
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${STATUS_BADGE_MAP[st]}`}
-                            >
-                              {st}
-                            </span>
-                          </div>
-                          <h3 className="font-bold text-terra-green text-base leading-snug line-clamp-1 mt-1">
-                            {isSocialEvent
-                              ? item.responsavel || item.nomeEscola
-                              : item.nomeEscola || 'Escola não informada'}
-                          </h3>
-                          <p className="text-xs text-gray-600 mt-0.5 line-clamp-1">
-                            {isSocialEvent
-                              ? item.tipoEvento || 'Reserva Particular'
-                              : item.agencyName
-                                ? `${item.agencyName} • Resp.: ${item.responsavel}`
-                                : `Resp.: ${item.responsavel}`}
-                          </p>
-                          <div className="flex items-center justify-between text-xs text-gray-500 mt-3 pt-2 border-t border-gray-100">
-                            <span className="flex items-center gap-1 font-semibold text-gray-700">
-                              <Calendar size={13} className="text-terra-lime" />{' '}
-                              {item.dataAgendamento || 'Sem data'}
-                            </span>
-                            <span>
-                              {isSocialEvent
-                                ? `${(item.convidadosAdultos ?? 0) + (item.convidadosCriancas ?? 0)} convid.`
-                                : `${item.numPrevistos?.alunos || 0} alunos prev.`}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-
-                {/* Selected Booking Detail & Admin Day-of-Visit Form */}
-                <div className="lg:col-span-8">
-                  {editingBooking ? (
-                    (() => {
-                      const cat = getBookingCategory(editingBooking);
-                      const isSocialEvent = cat === 'eventos' || cat === 'cafe_colonial';
-                      return (
+              (() => {
+                const renderBookingDetailCard = () => {
+                  if (!editingBooking) {
+                    return (
+                      <div className="bg-white rounded-3xl p-12 text-center border border-gray-200 text-gray-500">
+                        Selecione um agendamento na lista para visualizar ou editar.
+                      </div>
+                    );
+                  }
+                  const cat = getBookingCategory(editingBooking);
+                  const isSocialEvent = cat === 'eventos' || cat === 'cafe_colonial';
+                  const whatsappDigits = (editingBooking.telefone || '').replace(/\D/g, '');
+                  const bookingWhatsappUrl = whatsappDigits
+                    ? buildWhatsAppUrl(
+                        editingBooking.telefone,
+                        `Olá ${editingBooking.responsavel || ''}! Estou entrando em contato sobre o pré-agendamento ${editingBooking.id || ''} (${editingBooking.nomeEscola || editingBooking.tipoEvento || 'Terra de Gigantes'}) para o dia ${editingBooking.dataAgendamento || ''}.`
+                      )
+                    : '';
+                  return (
                         <div className="bg-white rounded-3xl border border-gray-200 shadow-lg overflow-hidden">
                           {/* Header bar */}
                           <div className="bg-terra-green text-white p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1582,193 +1858,848 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                             {/* Client Submitted Info */}
                             {isSocialEvent ? (
                               <div className="space-y-6">
-                                <h3 className="text-sm font-bold uppercase tracking-wider text-gray-400 border-b pb-2">
-                                  Dados Enviados pelo Cliente ({CATEGORY_LABELS[cat]})
-                                </h3>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-1.5">
-                                    <p className="text-[11px] font-bold uppercase text-gray-400">
-                                      Solicitante
-                                    </p>
-                                    <p className="font-bold text-gray-800 text-base">
-                                      {editingBooking.responsavel}
-                                    </p>
-                                    <p className="text-xs text-gray-600 flex items-center gap-1.5">
-                                      <Phone size={13} className="text-terra-green" />{' '}
-                                      {editingBooking.telefone}
-                                    </p>
-                                    <p className="text-xs text-gray-600 flex items-center gap-1.5">
-                                      <Mail size={13} className="text-terra-green" />{' '}
-                                      {editingBooking.email}
-                                    </p>
-                                  </div>
-
-                                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-1.5">
-                                    <p className="text-[11px] font-bold uppercase text-gray-400">
-                                      Detalhes da Reserva
-                                    </p>
-                                    <p className="font-bold text-terra-green">
-                                      Tipo: {editingBooking.tipoEvento || '-'}
-                                    </p>
-                                    {editingBooking.duracaoEvento && (
-                                      <p className="text-xs text-gray-700">
-                                        <strong>Duração:</strong> {editingBooking.duracaoEvento}
-                                      </p>
-                                    )}
-                                    <div className="grid grid-cols-2 gap-2 pt-2">
-                                      <div className="bg-white rounded-xl p-2 text-center border border-gray-100">
-                                        <p className="text-[10px] uppercase font-bold text-gray-400">
-                                          Adultos
-                                        </p>
-                                        <p className="text-lg font-black text-terra-green">
-                                          {editingBooking.convidadosAdultos ?? 0}
-                                        </p>
-                                      </div>
-                                      <div className="bg-white rounded-xl p-2 text-center border border-gray-100">
-                                        <p className="text-[10px] uppercase font-bold text-gray-400">
-                                          Crianças
-                                        </p>
-                                        <p className="text-lg font-black text-terra-green">
-                                          {editingBooking.convidadosCriancas ?? 0}
-                                        </p>
-                                      </div>
-                                    </div>
-                                  </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+                                  <h3 className="text-sm font-bold uppercase tracking-wider text-gray-400">
+                                    Dados Enviados pelo Cliente ({CATEGORY_LABELS[cat]})
+                                  </h3>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingClientInfo((prev) => !prev)}
+                                    className={`print:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                                      editingClientInfo
+                                        ? 'bg-terra-green text-white border-terra-green'
+                                        : 'bg-white text-terra-green border-gray-200 hover:bg-emerald-50'
+                                    }`}
+                                  >
+                                    <Edit3 size={13} />
+                                    {editingClientInfo ? 'Fechar edição' : 'Editar dados'}
+                                  </button>
                                 </div>
 
-                                {editingBooking.observacoes && (
-                                  <div className="bg-blue-50/70 p-4 rounded-2xl border border-blue-100 text-xs text-gray-700">
-                                    <span className="font-bold">Observações:</span>{' '}
-                                    {editingBooking.observacoes}
+                                {editingClientInfo ? (
+                                  <div className="bg-emerald-50/40 border border-emerald-200 rounded-2xl p-4 sm:p-5 space-y-4 print:hidden">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Data (DD/MM/AAAA)
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.dataAgendamento || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              dataAgendamento: maskDateBRInput(e.target.value),
+                                            })
+                                          }
+                                          maxLength={10}
+                                          placeholder="DD/MM/AAAA"
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Horário
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.horario || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              horario: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Solicitante
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.responsavel || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              responsavel: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Telefone / WhatsApp
+                                        </label>
+                                        <div className="flex items-center gap-1.5">
+                                          <input
+                                            type="tel"
+                                            value={editingBooking.telefone || ''}
+                                            onChange={(e) =>
+                                              setEditingBooking({
+                                                ...editingBooking,
+                                                telefone: formatPhoneBR(e.target.value),
+                                              })
+                                            }
+                                            maxLength={15}
+                                            className="w-full min-w-0 bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                          />
+                                          {bookingWhatsappUrl && (
+                                            <a
+                                              href={bookingWhatsappUrl}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              title="Abrir conversa no WhatsApp"
+                                              className="flex-shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors"
+                                            >
+                                              <MessageCircle size={16} />
+                                            </a>
+                                          )}
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          E-mail
+                                        </label>
+                                        <input
+                                          type="email"
+                                          value={editingBooking.email || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              email: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                      <div className="col-span-2 sm:col-span-1">
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Tipo
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.tipoEvento || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              tipoEvento: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                      <div className="col-span-2 sm:col-span-1">
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Duração
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.duracaoEvento || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              duracaoEvento: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Adultos
+                                        </label>
+                                        <input
+                                          type="text"
+                                          inputMode="numeric"
+                                          value={
+                                            editingBooking.convidadosAdultos
+                                              ? String(editingBooking.convidadosAdultos)
+                                              : ''
+                                          }
+                                          placeholder="0"
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              convidadosAdultos:
+                                                Number(e.target.value.replace(/\D/g, '')) || 0,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-bold text-terra-green text-center outline-none focus:border-terra-lime placeholder:text-gray-300"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Crianças
+                                        </label>
+                                        <input
+                                          type="text"
+                                          inputMode="numeric"
+                                          value={
+                                            editingBooking.convidadosCriancas
+                                              ? String(editingBooking.convidadosCriancas)
+                                              : ''
+                                          }
+                                          placeholder="0"
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              convidadosCriancas:
+                                                Number(e.target.value.replace(/\D/g, '')) || 0,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-bold text-terra-green text-center outline-none focus:border-terra-lime placeholder:text-gray-300"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                        Observações
+                                      </label>
+                                      <textarea
+                                        rows={2}
+                                        value={editingBooking.observacoes || ''}
+                                        onChange={(e) =>
+                                          setEditingBooking({
+                                            ...editingBooking,
+                                            observacoes: e.target.value,
+                                          })
+                                        }
+                                        className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-terra-lime resize-none"
+                                      />
+                                    </div>
+
+                                    <div className="flex justify-end gap-2 pt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingClientInfo(false)}
+                                        className="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-600 hover:bg-gray-50"
+                                      >
+                                        Cancelar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={handleSaveBooking}
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-terra-green hover:bg-terra-lime text-white text-xs font-bold shadow-sm transition-colors"
+                                      >
+                                        <Save size={14} /> Salvar Alterações
+                                      </button>
+                                    </div>
                                   </div>
+                                ) : (
+                                  <>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                                      <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-1.5">
+                                        <p className="text-[11px] font-bold uppercase text-gray-400">
+                                          Solicitante
+                                        </p>
+                                        <p className="font-bold text-gray-800 text-base">
+                                          {editingBooking.responsavel}
+                                        </p>
+                                        {bookingWhatsappUrl ? (
+                                          <a
+                                            href={bookingWhatsappUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title="Abrir conversa no WhatsApp"
+                                            className="text-xs font-bold text-emerald-700 hover:text-emerald-800 hover:underline flex items-center gap-1.5 w-fit"
+                                          >
+                                            <MessageCircle size={13} className="text-emerald-600" />
+                                            {editingBooking.telefone}
+                                          </a>
+                                        ) : (
+                                          <p className="text-xs text-gray-600 flex items-center gap-1.5">
+                                            <Phone size={13} className="text-terra-green" />{' '}
+                                            {editingBooking.telefone}
+                                          </p>
+                                        )}
+                                        <p className="text-xs text-gray-600 flex items-center gap-1.5">
+                                          <Mail size={13} className="text-terra-green" />{' '}
+                                          {editingBooking.email}
+                                        </p>
+                                      </div>
+
+                                      <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-1.5">
+                                        <p className="text-[11px] font-bold uppercase text-gray-400">
+                                          Detalhes da Reserva
+                                        </p>
+                                        <p className="font-bold text-terra-green">
+                                          Tipo: {editingBooking.tipoEvento || '-'}
+                                        </p>
+                                        {editingBooking.duracaoEvento && (
+                                          <p className="text-xs text-gray-700">
+                                            <strong>Duração:</strong> {editingBooking.duracaoEvento}
+                                          </p>
+                                        )}
+                                        <div className="grid grid-cols-2 gap-2 pt-2">
+                                          <div className="bg-white rounded-xl p-2 text-center border border-gray-100">
+                                            <p className="text-[10px] uppercase font-bold text-gray-400">
+                                              Adultos
+                                            </p>
+                                            <p className="text-lg font-black text-terra-green">
+                                              {editingBooking.convidadosAdultos ?? 0}
+                                            </p>
+                                          </div>
+                                          <div className="bg-white rounded-xl p-2 text-center border border-gray-100">
+                                            <p className="text-[10px] uppercase font-bold text-gray-400">
+                                              Crianças
+                                            </p>
+                                            <p className="text-lg font-black text-terra-green">
+                                              {editingBooking.convidadosCriancas ?? 0}
+                                            </p>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {editingBooking.observacoes && (
+                                      <div className="bg-blue-50/70 p-4 rounded-2xl border border-blue-100 text-xs text-gray-700">
+                                        <span className="font-bold">Observações:</span>{' '}
+                                        {editingBooking.observacoes}
+                                      </div>
+                                    )}
+                                  </>
                                 )}
+
+                                {/* Client Confirmation Signature */}
+                                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                                  <p className="text-xs font-bold uppercase text-gray-500 mb-2">
+                                    Assinatura do Cliente (Confirmação e Aceite dos Termos)
+                                  </p>
+                                  {editingBooking.assinaturaConfirmacao ? (
+                                    <img
+                                      src={editingBooking.assinaturaConfirmacao}
+                                      alt="Assinatura de confirmação do cliente"
+                                      className="max-h-28 bg-white rounded-xl border border-gray-200 p-2"
+                                    />
+                                  ) : (
+                                    <p className="text-xs italic text-gray-400">
+                                      Assinatura de confirmação não registrada.
+                                    </p>
+                                  )}
+                                </div>
                               </div>
                             ) : (
                               <div className="space-y-6">
-                                <h3 className="text-sm font-bold uppercase tracking-wider text-gray-400 border-b pb-2">
-                                  Dados Enviados pelo Cliente
-                                </h3>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                                    <p className="text-[11px] font-bold uppercase text-gray-400">
-                                      Origem & Pacote
-                                    </p>
-                                    <p className="font-bold text-gray-800 mt-1">
-                                      {editingBooking.agenciaOuDireto} •{' '}
-                                      {editingBooking.pacoteEscolhido || 'Não informado'}
-                                    </p>
-                                    {editingBooking.agencyName && (
-                                      <p className="text-xs font-bold text-sky-700 mt-1">
-                                        Agência: {editingBooking.agencyName}{' '}
-                                        {editingBooking.agencyCode ? `(${editingBooking.agencyCode})` : ''}
-                                      </p>
-                                    )}
-                                    <p className="text-xs text-gray-600 mt-1">
-                                      Faixa etária: {editingBooking.faixaEtaria || 'Não informada'}
-                                    </p>
-                                  </div>
-
-                                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                                    <p className="text-[11px] font-bold uppercase text-gray-400">
-                                      Contato do Responsável
-                                    </p>
-                                    <p className="font-bold text-gray-800 mt-1 flex items-center gap-1.5">
-                                      <School size={14} className="text-terra-lime" />{' '}
-                                      {editingBooking.responsavel}
-                                    </p>
-                                    <p className="text-xs text-gray-600 mt-1 flex items-center gap-1.5">
-                                      <Phone size={13} className="text-terra-green" />{' '}
-                                      {editingBooking.telefone}
-                                    </p>
-                                    <p className="text-xs text-gray-600 mt-0.5 flex items-center gap-1.5">
-                                      <Mail size={13} className="text-terra-green" />{' '}
-                                      {editingBooking.email}
-                                    </p>
-                                  </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+                                  <h3 className="text-sm font-bold uppercase tracking-wider text-gray-400">
+                                    Dados Enviados pelo Cliente
+                                  </h3>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingClientInfo((prev) => !prev)}
+                                    className={`print:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                                      editingClientInfo
+                                        ? 'bg-terra-green text-white border-terra-green'
+                                        : 'bg-white text-terra-green border-gray-200 hover:bg-emerald-50'
+                                    }`}
+                                  >
+                                    <Edit3 size={13} />
+                                    {editingClientInfo ? 'Fechar edição' : 'Editar dados'}
+                                  </button>
                                 </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                                    <p className="text-xs font-bold uppercase text-gray-500 mb-3">
-                                      Números Previstos
-                                    </p>
-                                    <div className="grid grid-cols-4 gap-2 text-center">
-                                      {(
-                                        ['alunos', 'professores', 'monitores', 'motoristas'] as const
-                                      ).map((field) => (
-                                        <div
-                                          key={field}
-                                          className="bg-white rounded-xl p-2 border border-gray-100"
+                                {editingClientInfo ? (
+                                  <div className="bg-emerald-50/40 border border-emerald-200 rounded-2xl p-4 sm:p-5 space-y-4 print:hidden">
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                      <div className="sm:col-span-1">
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Nome da Escola
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.nomeEscola || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              nomeEscola: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Data (DD/MM/AAAA)
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.dataAgendamento || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              dataAgendamento: maskDateBRInput(e.target.value),
+                                            })
+                                          }
+                                          maxLength={10}
+                                          placeholder="DD/MM/AAAA"
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Horário
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.horario || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              horario: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Origem
+                                        </label>
+                                        <select
+                                          value={editingBooking.agenciaOuDireto || 'Direto'}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              agenciaOuDireto: e.target.value as 'Agência' | 'Direto',
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
                                         >
-                                          <p className="text-[10px] uppercase font-bold text-gray-400">
-                                            {field}
-                                          </p>
-                                          <p className="text-lg font-black text-terra-green">
-                                            {editingBooking.numPrevistos?.[field] ?? 0}
-                                          </p>
+                                          <option value="Direto">Direto (Escola)</option>
+                                          <option value="Agência">Agência</option>
+                                        </select>
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Roteiro / Pacote
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.pacoteEscolhido || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              pacoteEscolhido: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Faixa Etária
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.faixaEtaria || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              faixaEtaria: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Responsável
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.responsavel || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              responsavel: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Telefone / WhatsApp
+                                        </label>
+                                        <div className="flex items-center gap-1.5">
+                                          <input
+                                            type="tel"
+                                            value={editingBooking.telefone || ''}
+                                            onChange={(e) =>
+                                              setEditingBooking({
+                                                ...editingBooking,
+                                                telefone: formatPhoneBR(e.target.value),
+                                              })
+                                            }
+                                            maxLength={15}
+                                            className="w-full min-w-0 bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                          />
+                                          {bookingWhatsappUrl && (
+                                            <a
+                                              href={bookingWhatsappUrl}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              title="Abrir conversa no WhatsApp"
+                                              className="flex-shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors"
+                                            >
+                                              <MessageCircle size={16} />
+                                            </a>
+                                          )}
                                         </div>
-                                      ))}
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          E-mail
+                                        </label>
+                                        <input
+                                          type="email"
+                                          value={editingBooking.email || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              email: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                      <div className="bg-white p-3.5 rounded-2xl border border-gray-200">
+                                        <p className="text-[11px] font-bold uppercase text-gray-500 mb-2">
+                                          Números Previstos
+                                        </p>
+                                        <div className="grid grid-cols-4 gap-2">
+                                          {(
+                                            ['alunos', 'professores', 'monitores', 'motoristas'] as const
+                                          ).map((field) => (
+                                            <div key={field}>
+                                              <label className="block text-[9px] uppercase font-bold text-gray-400 mb-1 text-center">
+                                                {field}
+                                              </label>
+                                              <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                value={
+                                                  editingBooking.numPrevistos?.[field]
+                                                    ? String(editingBooking.numPrevistos[field])
+                                                    : ''
+                                                }
+                                                placeholder="0"
+                                                onChange={(e) =>
+                                                  setEditingBooking({
+                                                    ...editingBooking,
+                                                    numPrevistos: {
+                                                      alunos: editingBooking.numPrevistos?.alunos ?? 0,
+                                                      professores:
+                                                        editingBooking.numPrevistos?.professores ?? 0,
+                                                      monitores:
+                                                        editingBooking.numPrevistos?.monitores ?? 0,
+                                                      motoristas:
+                                                        editingBooking.numPrevistos?.motoristas ?? 0,
+                                                      [field]:
+                                                        Number(e.target.value.replace(/\D/g, '')) ||
+                                                        0,
+                                                    },
+                                                  })
+                                                }
+                                                className="w-full bg-slate-50 border border-gray-200 rounded-lg px-1.5 py-1.5 text-center text-sm font-bold text-terra-green outline-none focus:border-terra-lime placeholder:text-gray-300"
+                                              />
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+
+                                      <div className="bg-white p-3.5 rounded-2xl border border-gray-200">
+                                        <p className="text-[11px] font-bold uppercase text-gray-500 mb-2">
+                                          Valores Combinados (Unitário R$)
+                                        </p>
+                                        <div className="grid grid-cols-4 gap-2">
+                                          {(
+                                            ['alunos', 'professores', 'monitores', 'motoristas'] as const
+                                          ).map((field) => (
+                                            <div key={field}>
+                                              <label className="block text-[9px] uppercase font-bold text-gray-400 mb-1 text-center">
+                                                {field}
+                                              </label>
+                                              <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                value={formatCurrencyValueBR(
+                                                  editingBooking.valoresCombinados?.[field] ?? 0
+                                                )}
+                                                onChange={(e) =>
+                                                  setEditingBooking({
+                                                    ...editingBooking,
+                                                    valoresCombinados: {
+                                                      alunos:
+                                                        editingBooking.valoresCombinados?.alunos ?? 0,
+                                                      professores:
+                                                        editingBooking.valoresCombinados?.professores ??
+                                                        0,
+                                                      monitores:
+                                                        editingBooking.valoresCombinados?.monitores ??
+                                                        0,
+                                                      motoristas:
+                                                        editingBooking.valoresCombinados?.motoristas ??
+                                                        0,
+                                                      [field]: parseCurrencyInputBR(e.target.value),
+                                                    },
+                                                  })
+                                                }
+                                                className="w-full bg-slate-50 border border-gray-200 rounded-lg px-1.5 py-1.5 text-center text-xs font-bold text-terra-green outline-none focus:border-terra-lime"
+                                              />
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Cortesias
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={editingBooking.cortesias || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              cortesias: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-terra-lime"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Bandeja de Legumes
+                                        </label>
+                                        <select
+                                          value={editingBooking.bandejaLegumes || 'NÃO'}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              bandejaLegumes: e.target.value as 'SIM' | 'NÃO',
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold outline-none focus:border-terra-lime"
+                                        >
+                                          <option value="NÃO">NÃO</option>
+                                          <option value="SIM">SIM</option>
+                                        </select>
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">
+                                          Observações
+                                        </label>
+                                        <textarea
+                                          rows={2}
+                                          value={editingBooking.observacoes || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              observacoes: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-terra-lime resize-none"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold uppercase text-red-600 mb-1">
+                                          Restrições Alimentares / Alergias
+                                        </label>
+                                        <textarea
+                                          rows={2}
+                                          value={editingBooking.restricoesAlimentares || ''}
+                                          onChange={(e) =>
+                                            setEditingBooking({
+                                              ...editingBooking,
+                                              restricoesAlimentares: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-red-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-red-400 resize-none"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="flex justify-end gap-2 pt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingClientInfo(false)}
+                                        className="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-600 hover:bg-gray-50"
+                                      >
+                                        Cancelar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={handleSaveBooking}
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-terra-green hover:bg-terra-lime text-white text-xs font-bold shadow-sm transition-colors"
+                                      >
+                                        <Save size={14} /> Salvar Alterações
+                                      </button>
                                     </div>
                                   </div>
+                                ) : (
+                                  <>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                                      <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                                        <p className="text-[11px] font-bold uppercase text-gray-400">
+                                          Origem & Pacote
+                                        </p>
+                                        <p className="font-bold text-gray-800 mt-1">
+                                          {editingBooking.agenciaOuDireto} •{' '}
+                                          {editingBooking.pacoteEscolhido || 'Não informado'}
+                                        </p>
+                                        {editingBooking.agencyName && (
+                                          <p className="text-xs font-bold text-sky-700 mt-1">
+                                            Agência: {editingBooking.agencyName}{' '}
+                                            {editingBooking.agencyCode
+                                              ? `(${editingBooking.agencyCode})`
+                                              : ''}
+                                          </p>
+                                        )}
+                                        <p className="text-xs text-gray-600 mt-1">
+                                          Faixa etária: {editingBooking.faixaEtaria || 'Não informada'}
+                                        </p>
+                                      </div>
 
-                                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                                    <p className="text-xs font-bold uppercase text-gray-500 mb-3">
-                                      Valores Combinados (Unitário R$)
-                                    </p>
-                                    <div className="grid grid-cols-4 gap-2 text-center">
-                                      {(
-                                        ['alunos', 'professores', 'monitores', 'motoristas'] as const
-                                      ).map((field) => (
-                                        <div
-                                          key={field}
-                                          className="bg-white rounded-xl p-2 border border-gray-100"
-                                        >
-                                          <p className="text-[10px] uppercase font-bold text-gray-400">
-                                            {field}
+                                      <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                                        <p className="text-[11px] font-bold uppercase text-gray-400">
+                                          Contato do Responsável
+                                        </p>
+                                        <p className="font-bold text-gray-800 mt-1 flex items-center gap-1.5">
+                                          <School size={14} className="text-terra-lime" />{' '}
+                                          {editingBooking.responsavel}
+                                        </p>
+                                        {bookingWhatsappUrl ? (
+                                          <a
+                                            href={bookingWhatsappUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title="Abrir conversa no WhatsApp"
+                                            className="text-xs font-bold text-emerald-700 hover:text-emerald-800 hover:underline mt-1 flex items-center gap-1.5 w-fit"
+                                          >
+                                            <MessageCircle size={13} className="text-emerald-600" />
+                                            {editingBooking.telefone}
+                                          </a>
+                                        ) : (
+                                          <p className="text-xs text-gray-600 mt-1 flex items-center gap-1.5">
+                                            <Phone size={13} className="text-terra-green" />{' '}
+                                            {editingBooking.telefone}
                                           </p>
-                                          <p className="text-sm font-bold text-terra-green mt-1">
-                                            {formatCurrencyDisplay(
-                                              editingBooking.valoresCombinados?.[field] ?? 0
-                                            )}
-                                          </p>
-                                        </div>
-                                      ))}
+                                        )}
+                                        <p className="text-xs text-gray-600 mt-0.5 flex items-center gap-1.5">
+                                          <Mail size={13} className="text-terra-green" />{' '}
+                                          {editingBooking.email}
+                                        </p>
+                                      </div>
                                     </div>
-                                    {editingBooking.cortesias && (
-                                      <p className="text-xs text-gray-600 mt-2">
-                                        <span className="font-bold">Cortesias:</span>{' '}
-                                        {editingBooking.cortesias}
-                                      </p>
-                                    )}
-                                  </div>
-                                </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                                  <div className="bg-blue-50/70 p-4 rounded-2xl border border-blue-100">
-                                    <p className="text-xs font-bold uppercase text-blue-900">
-                                      Bandeja de Legumes:{' '}
-                                      <span className="font-black">
-                                        {editingBooking.bandejaLegumes || 'NÃO'}
-                                      </span>
-                                    </p>
-                                    <p className="text-xs text-gray-700 mt-2">
-                                      <span className="font-bold">Observações:</span>{' '}
-                                      {editingBooking.observacoes || 'Nenhuma observação informada.'}
-                                    </p>
-                                  </div>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                      <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                                        <p className="text-xs font-bold uppercase text-gray-500 mb-3">
+                                          Números Previstos
+                                        </p>
+                                        <div className="grid grid-cols-4 gap-2 text-center">
+                                          {(
+                                            ['alunos', 'professores', 'monitores', 'motoristas'] as const
+                                          ).map((field) => (
+                                            <div
+                                              key={field}
+                                              className="bg-white rounded-xl p-2 border border-gray-100"
+                                            >
+                                              <p className="text-[10px] uppercase font-bold text-gray-400">
+                                                {field}
+                                              </p>
+                                              <p className="text-lg font-black text-terra-green">
+                                                {editingBooking.numPrevistos?.[field] ?? 0}
+                                              </p>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
 
-                                  <div className="bg-red-50/70 p-4 rounded-2xl border border-red-100">
-                                    <p className="text-xs font-bold uppercase text-red-700">
-                                      Restrições Alimentares / Alergias
-                                    </p>
-                                    <p className="text-xs text-red-900 mt-2">
-                                      {editingBooking.restricoesAlimentares ||
-                                        'Nenhuma restrição informada.'}
-                                    </p>
-                                  </div>
-                                </div>
+                                      <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                                        <p className="text-xs font-bold uppercase text-gray-500 mb-3">
+                                          Valores Combinados (Unitário R$)
+                                        </p>
+                                        <div className="grid grid-cols-4 gap-2 text-center">
+                                          {(
+                                            ['alunos', 'professores', 'monitores', 'motoristas'] as const
+                                          ).map((field) => (
+                                            <div
+                                              key={field}
+                                              className="bg-white rounded-xl p-2 border border-gray-100"
+                                            >
+                                              <p className="text-[10px] uppercase font-bold text-gray-400">
+                                                {field}
+                                              </p>
+                                              <p className="text-sm font-bold text-terra-green mt-1">
+                                                {formatCurrencyDisplay(
+                                                  editingBooking.valoresCombinados?.[field] ?? 0
+                                                )}
+                                              </p>
+                                            </div>
+                                          ))}
+                                        </div>
+                                        {editingBooking.cortesias && (
+                                          <p className="text-xs text-gray-600 mt-2">
+                                            <span className="font-bold">Cortesias:</span>{' '}
+                                            {editingBooking.cortesias}
+                                          </p>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                                      <div className="bg-blue-50/70 p-4 rounded-2xl border border-blue-100">
+                                        <p className="text-xs font-bold uppercase text-blue-900">
+                                          Bandeja de Legumes:{' '}
+                                          <span className="font-black">
+                                            {editingBooking.bandejaLegumes || 'NÃO'}
+                                          </span>
+                                        </p>
+                                        <p className="text-xs text-gray-700 mt-2">
+                                          <span className="font-bold">Observações:</span>{' '}
+                                          {editingBooking.observacoes ||
+                                            'Nenhuma observação informada.'}
+                                        </p>
+                                      </div>
+
+                                      <div className="bg-red-50/70 p-4 rounded-2xl border border-red-100">
+                                        <p className="text-xs font-bold uppercase text-red-700">
+                                          Restrições Alimentares / Alergias
+                                        </p>
+                                        <p className="text-xs text-red-900 mt-2">
+                                          {editingBooking.restricoesAlimentares ||
+                                            'Nenhuma restrição informada.'}
+                                        </p>
+                                      </div>
+                                    </div>
+                                  </>
+                                )}
 
                                 {/* Client Confirmation Signature */}
                                 <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200">
@@ -1847,11 +2778,18 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                                           {label}
                                         </label>
                                         <input
-                                          type="number"
-                                          min={0}
-                                          value={editingBooking.numReais?.[field] ?? 0}
-                                          onChange={(e) => updateNumReais(field, e.target.value)}
-                                          className="bg-slate-50 border border-gray-200 rounded-xl p-2 text-center font-bold text-gray-800 focus:border-terra-lime outline-none"
+                                          type="text"
+                                          inputMode="numeric"
+                                          value={
+                                            editingBooking.numReais?.[field]
+                                              ? String(editingBooking.numReais[field])
+                                              : ''
+                                          }
+                                          placeholder="0"
+                                          onChange={(e) =>
+                                            updateNumReais(field, e.target.value.replace(/\D/g, ''))
+                                          }
+                                          className="bg-slate-50 border border-gray-200 rounded-xl p-2 text-center font-bold text-gray-800 focus:border-terra-lime outline-none placeholder:text-gray-300"
                                         />
                                       </div>
                                     ))}
@@ -2028,14 +2966,349 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                           </div>
                         </div>
                       );
-                    })()
-                  ) : (
-                    <div className="bg-white rounded-3xl p-12 text-center border border-gray-200 text-gray-500">
-                      Selecione um agendamento na lista para visualizar ou editar.
+                };
+
+                const renderCalendarHeader = () => (
+                  <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 print:hidden">
+                    <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => shiftBookingCalendar(-1)}
+                        className="p-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-terra-green transition-colors"
+                        aria-label="Período anterior"
+                      >
+                        <ChevronLeft size={18} />
+                      </button>
+                      <h2 className="text-base sm:text-lg font-bold text-terra-green min-w-[180px] text-center">
+                        {bookingPeriodLabel}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => shiftBookingCalendar(1)}
+                        className="p-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-terra-green transition-colors"
+                        aria-label="Próximo período"
+                      >
+                        <ChevronRight size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const d = new Date();
+                          d.setHours(0, 0, 0, 0);
+                          setBookingCalAnchor(d);
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 transition-colors"
+                      >
+                        Hoje
+                      </button>
                     </div>
-                  )}
-                </div>
-              </div>
+
+                    {/* Color Legend */}
+                    <div className="flex items-center gap-3 sm:gap-4 flex-wrap text-xs font-semibold text-gray-600">
+                      {(
+                        [
+                          'pedagogico_escola',
+                          'pedagogico_agencia',
+                          'eventos',
+                          'cafe_colonial',
+                        ] as BookingCategory[]
+                      ).map((catKey) => (
+                        <span key={catKey} className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full ${CATEGORY_CALENDAR_STYLES[catKey].dot}`}
+                          />
+                          {CATEGORY_CALENDAR_STYLES[catKey].label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+
+                return (
+                  <>
+                    {bookingsViewMode === 'list' ? (
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                        {/* Bookings List */}
+                        <div className="lg:col-span-4 space-y-3 print:hidden">
+                          {filteredBookings.length === 0 ? (
+                            <div className="bg-white rounded-2xl p-6 text-center border border-gray-200 text-sm text-gray-500">
+                              Nenhum agendamento encontrado com os filtros atuais.
+                            </div>
+                          ) : (
+                            filteredBookings.map((item) => {
+                              const isSelected = item.id === selectedBookingId;
+                              const st = item.status || 'Pendente';
+                              const cat = getBookingCategory(item);
+                              const isSocialEvent = cat === 'eventos' || cat === 'cafe_colonial';
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  onClick={() => setSelectedBookingId(item.id || null)}
+                                  className={`w-full text-left p-4 rounded-2xl border transition-all ${
+                                    isSelected
+                                      ? 'bg-white border-terra-green ring-2 ring-terra-green/20 shadow-md'
+                                      : 'bg-white border-gray-200 hover:border-terra-lime shadow-sm'
+                                  }`}
+                                >
+                                  <div className="flex items-start justify-between gap-2 mb-1.5">
+                                    <span
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${CATEGORY_BADGES[cat]}`}
+                                    >
+                                      {CATEGORY_LABELS[cat]}
+                                    </span>
+                                    <span
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${STATUS_BADGE_MAP[st]}`}
+                                    >
+                                      {st}
+                                    </span>
+                                  </div>
+                                  <h3 className="font-bold text-terra-green text-base leading-snug line-clamp-1 mt-1">
+                                    {isSocialEvent
+                                      ? item.responsavel || item.nomeEscola
+                                      : item.nomeEscola || 'Escola não informada'}
+                                  </h3>
+                                  <p className="text-xs text-gray-600 mt-0.5 line-clamp-1">
+                                    {isSocialEvent
+                                      ? item.tipoEvento || 'Reserva Particular'
+                                      : item.agencyName
+                                        ? `${item.agencyName} • Resp.: ${item.responsavel}`
+                                        : `Resp.: ${item.responsavel}`}
+                                  </p>
+                                  <div className="flex items-center justify-between text-xs text-gray-500 mt-3 pt-2 border-t border-gray-100">
+                                    <span className="flex items-center gap-1 font-semibold text-gray-700">
+                                      <Calendar size={13} className="text-terra-lime" />{' '}
+                                      {item.dataAgendamento || 'Sem data'}
+                                    </span>
+                                    <span>
+                                      {isSocialEvent
+                                        ? `${(item.convidadosAdultos ?? 0) + (item.convidadosCriancas ?? 0)} convid.`
+                                        : `${item.numPrevistos?.alunos || 0} alunos prev.`}
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+
+                        {/* Selected Booking Detail & Admin Day-of-Visit Form */}
+                        <div className="lg:col-span-8">{renderBookingDetailCard()}</div>
+                      </div>
+                    ) : bookingsViewMode === 'week' ? (
+                      <div className="space-y-4">
+                        {renderCalendarHeader()}
+                        <div className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-x-auto print:hidden">
+                          <div className="grid grid-cols-7 min-w-[920px] divide-x divide-gray-200">
+                            {calendarWeekDays.map((day) => {
+                              const dateStr = formatDateBR(day);
+                              const dayBookings = bookingsByDate.get(dateStr) || [];
+                              const isToday = dateStr === todayDateBR;
+                              return (
+                                <div key={dateStr} className="flex flex-col min-h-[340px]">
+                                  <div
+                                    className={`p-3 border-b border-gray-200 text-center space-y-1 ${
+                                      isToday ? 'bg-lime-50/80' : 'bg-gray-50/70'
+                                    }`}
+                                  >
+                                    <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                                      {WEEKDAYS_PT[day.getDay()]}
+                                    </p>
+                                    <span
+                                      className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                                        isToday
+                                          ? 'bg-terra-green text-white border-terra-green'
+                                          : 'bg-white text-gray-700 border-gray-200'
+                                      }`}
+                                    >
+                                      {dateStr}
+                                    </span>
+                                    <p className="text-[11px] text-gray-500">
+                                      {dayBookings.length === 0
+                                        ? '0 agend.'
+                                        : `${dayBookings.length} agend.`}
+                                    </p>
+                                  </div>
+
+                                  <div className="flex-grow p-2.5 space-y-2.5 bg-white">
+                                    {dayBookings.length === 0 ? (
+                                      <div className="h-full min-h-[180px] flex flex-col items-center justify-center text-gray-300 text-xs gap-1.5">
+                                        <Clock size={18} />
+                                        <span>Sem agendamentos</span>
+                                      </div>
+                                    ) : (
+                                      dayBookings.map((item) => {
+                                        const st = item.status || 'Pendente';
+                                        const cat = getBookingCategory(item);
+                                        const calStyle = CATEGORY_CALENDAR_STYLES[cat];
+                                        const isSocialEvent =
+                                          cat === 'eventos' || cat === 'cafe_colonial';
+                                        const guestSummary = isSocialEvent
+                                          ? `${(item.convidadosAdultos ?? 0) + (item.convidadosCriancas ?? 0)} convid.`
+                                          : `${item.numPrevistos?.alunos || 0} alunos`;
+                                        const shortTime =
+                                          (item.horario || '').match(/^\d{2}:\d{2}/)?.[0] ||
+                                          (item.horario || '').slice(0, 12);
+                                        return (
+                                          <button
+                                            key={item.id}
+                                            type="button"
+                                            onClick={() => openBookingInCalendarModal(item)}
+                                            className={`w-full text-left p-3 rounded-2xl border-2 transition-all shadow-sm hover:shadow-md space-y-1.5 ${calStyle.card}`}
+                                          >
+                                            <div className="flex items-center justify-between gap-1 flex-wrap">
+                                              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase">
+                                                <span
+                                                  className={`w-2 h-2 rounded-full ${calStyle.dot}`}
+                                                />
+                                                {calStyle.label}
+                                              </span>
+                                              <span
+                                                className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${STATUS_BADGE_MAP[st]}`}
+                                              >
+                                                {st}
+                                              </span>
+                                            </div>
+                                            {shortTime && (
+                                              <p className="text-[11px] font-bold flex items-center gap-1 opacity-85">
+                                                <Clock size={11} /> {shortTime}
+                                              </p>
+                                            )}
+                                            <p className="font-bold text-xs sm:text-sm leading-snug line-clamp-2">
+                                              {isSocialEvent
+                                                ? item.responsavel || item.nomeEscola
+                                                : item.nomeEscola || 'Escola não informada'}
+                                            </p>
+                                            <p className="text-[11px] opacity-80 line-clamp-1">
+                                              {isSocialEvent
+                                                ? item.tipoEvento || 'Reserva Particular'
+                                                : item.agencyName || item.pacoteEscolhido}
+                                            </p>
+                                            <div className="pt-1.5 border-t border-black/10 flex items-center justify-between text-[11px] font-bold">
+                                              <span>{guestSummary}</span>
+                                              <span className="opacity-70 text-[10px]">
+                                                Ver detalhes →
+                                              </span>
+                                            </div>
+                                          </button>
+                                        );
+                                      })
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        {renderCalendarHeader()}
+                        <div className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-x-auto print:hidden">
+                          <div className="min-w-[780px]">
+                            <div className="grid grid-cols-7 border-b border-gray-200 bg-gray-50/80">
+                              {WEEKDAYS_PT.map((wd) => (
+                                <div
+                                  key={wd}
+                                  className="py-2.5 text-center text-xs font-bold uppercase tracking-wider text-gray-500"
+                                >
+                                  {wd}
+                                </div>
+                              ))}
+                            </div>
+                            <div className="grid grid-cols-7 divide-x divide-y divide-gray-200">
+                              {calendarMonthCells.map(({ date, inCurrentMonth }) => {
+                                const dateStr = formatDateBR(date);
+                                const dayBookings = bookingsByDate.get(dateStr) || [];
+                                const isToday = dateStr === todayDateBR;
+                                return (
+                                  <div
+                                    key={dateStr}
+                                    className={`min-h-[120px] p-2 flex flex-col gap-1.5 ${
+                                      !inCurrentMonth
+                                        ? 'bg-gray-50/60 text-gray-400'
+                                        : isToday
+                                          ? 'bg-lime-50/50'
+                                          : 'bg-white'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between">
+                                      <span
+                                        className={`text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center ${
+                                          isToday
+                                            ? 'bg-terra-green text-white'
+                                            : inCurrentMonth
+                                              ? 'text-gray-700'
+                                              : 'text-gray-400'
+                                        }`}
+                                      >
+                                        {date.getDate()}
+                                      </span>
+                                      {dayBookings.length > 0 && (
+                                        <span className="text-[10px] font-bold text-gray-400">
+                                          {dayBookings.length}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="space-y-1">
+                                      {dayBookings.map((item) => {
+                                        const cat = getBookingCategory(item);
+                                        const calStyle = CATEGORY_CALENDAR_STYLES[cat];
+                                        const isSocialEvent =
+                                          cat === 'eventos' || cat === 'cafe_colonial';
+                                        const shortTitle = isSocialEvent
+                                          ? item.responsavel || item.tipoEvento || 'Reserva'
+                                          : item.nomeEscola || 'Escola';
+                                        return (
+                                          <button
+                                            key={item.id}
+                                            type="button"
+                                            onClick={() => openBookingInCalendarModal(item)}
+                                            title={`${CATEGORY_LABELS[cat]} • ${shortTitle} (${item.status || 'Pendente'})`}
+                                            className={`w-full text-left px-2 py-1 rounded-lg border text-[10px] font-bold transition-all hover:shadow-sm flex items-center gap-1.5 truncate ${calStyle.card}`}
+                                          >
+                                            <span
+                                              className={`w-2 h-2 rounded-full flex-shrink-0 ${calStyle.dot}`}
+                                            />
+                                            <span className="truncate">{shortTitle}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Detail Modal for Calendar Cards */}
+                    {bookingsViewMode !== 'list' && calendarModalBookingId && editingBooking && (
+                      <div
+                        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 overflow-y-auto"
+                        onClick={() => setCalendarModalBookingId(null)}
+                      >
+                        <div
+                          className="relative w-full max-w-4xl my-4 sm:my-8"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setCalendarModalBookingId(null)}
+                            aria-label="Fechar detalhes"
+                            className="absolute -top-3 -right-2 sm:-right-3 z-10 w-10 h-10 rounded-full bg-white text-gray-700 hover:bg-red-50 hover:text-red-600 shadow-lg border border-gray-200 flex items-center justify-center transition-colors print:hidden"
+                          >
+                            <X size={20} />
+                          </button>
+                          {renderBookingDetailCard()}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()
             )}
           </div>
         ) : activeAdminTab === 'availability' ? (
@@ -2448,19 +3721,16 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                 <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                   <div>
                     <h2 className="text-lg font-bold text-terra-green">
-                      {editingPackageId ? 'Editar Pacote / Roteiro' : 'Novo Pacote / Roteiro'}
+                      {editingGroupKey ? 'Editar Roteiro / Pacote' : 'Novo Roteiro / Pacote'}
                     </h2>
                     <p className="text-xs text-gray-500">
-                      Aparece em "Roteiros Disponíveis" no Pré-Agendamento Pedagógico.
+                      Preencha a descrição uma única vez e escolha onde usar.
                     </p>
                   </div>
-                  {editingPackageId && (
+                  {editingGroupKey && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingPackageId(null);
-                        setPackageForm(emptyPackageForm);
-                      }}
+                      onClick={resetPackageEditor}
                       className="text-xs font-bold text-gray-500 hover:text-red-600 flex items-center gap-1"
                     >
                       <X size={14} /> Cancelar
@@ -2468,29 +3738,60 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                   )}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-gray-500 uppercase mb-1.5">
-                    Tabela de Preço / Público-Alvo
+                {/* Checkbox selector for audiences */}
+                <div className="space-y-2.5">
+                  <label className="block text-xs font-bold text-gray-500 uppercase">
+                    Usar este roteiro para: (marque uma ou ambas)
                   </label>
-                  <select
-                    value={packageForm.publicoAlvo || 'escola'}
-                    onChange={(e) =>
-                      setPackageForm({
-                        ...packageForm,
-                        publicoAlvo: e.target.value as PackageAudience,
-                      })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:border-terra-lime outline-none text-sm font-semibold bg-white"
-                  >
-                    <option value="escola">Somente Escolas (Público)</option>
-                    <option value="agencia">Somente Agências (Protegido por Código)</option>
-                    <option value="ambos">Escolas e Agências (Mesmo Valor)</option>
-                  </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <label
+                      className={`flex items-start gap-2.5 p-3 rounded-2xl border-2 cursor-pointer transition-all ${
+                        useForSchool
+                          ? 'bg-emerald-50/70 border-terra-green text-terra-green'
+                          : 'bg-gray-50 border-gray-200 text-gray-500 hover:border-gray-300'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={useForSchool}
+                        onChange={(e) => setUseForSchool(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 rounded accent-terra-green"
+                      />
+                      <div>
+                        <p className="text-xs font-bold leading-tight">Escolas</p>
+                        <p className="text-[10px] opacity-80">Público (sem código)</p>
+                      </div>
+                    </label>
+
+                    <label
+                      className={`flex items-start gap-2.5 p-3 rounded-2xl border-2 cursor-pointer transition-all ${
+                        useForAgency
+                          ? 'bg-sky-50/80 border-sky-500 text-sky-900'
+                          : 'bg-gray-50 border-gray-200 text-gray-500 hover:border-gray-300'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={useForAgency}
+                        onChange={(e) => setUseForAgency(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 rounded accent-sky-600"
+                      />
+                      <div>
+                        <p className="text-xs font-bold leading-tight">Agências</p>
+                        <p className="text-[10px] opacity-80">Protegido por código</p>
+                      </div>
+                    </label>
+                  </div>
+                  {!useForSchool && !useForAgency && (
+                    <p className="text-xs font-bold text-red-600">
+                      Marque pelo menos uma opção (Escolas ou Agências).
+                    </p>
+                  )}
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase mb-1.5">
-                    Nome do Pacote
+                    Nome do Roteiro / Pacote
                   </label>
                   <input
                     type="text"
@@ -2530,96 +3831,169 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-gray-500 uppercase mb-2">
-                    Valores (Unitário R$)
+                {useForSchool && useForAgency && (
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-gray-600 bg-slate-50 border border-gray-200 px-3 py-2 rounded-xl">
+                    <input
+                      type="checkbox"
+                      checked={samePricesForBoth}
+                      onChange={(e) => setSamePricesForBoth(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded accent-terra-green"
+                    />
+                    Usar os mesmos valores para Escolas e Agências
                   </label>
-                  <div className="grid grid-cols-2 gap-3">
-                    {(
-                      [
-                        ['valorAluno', 'Alunos'],
-                        ['valorProfessor', 'Professores'],
-                        ['valorMonitor', 'Monitores'],
-                        ['valorMotorista', 'Motoristas'],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <div key={key} className="bg-slate-50 p-2.5 rounded-xl border border-gray-200">
-                        <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">
-                          {label} (R$)
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={formatCurrencyValueBR(packageForm[key])}
-                          onChange={(e) =>
-                            setPackageForm({
-                              ...packageForm,
-                              [key]: parseCurrencyInputBR(e.target.value),
-                            })
-                          }
-                          placeholder="0,00"
-                          className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm font-bold text-terra-green outline-none focus:border-terra-lime"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1.5">
-                      Cortesias
-                    </label>
-                    <input
-                      type="text"
-                      value={packageForm.cortesias || ''}
-                      onChange={(e) =>
-                        setPackageForm({ ...packageForm, cortesias: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2 rounded-xl border border-gray-200 focus:border-terra-lime outline-none text-sm"
-                    />
+                {/* Escolas Price Block (or Shared when samePricesForBoth is checked) */}
+                {useForSchool && (
+                  <div className="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-4 space-y-3">
+                    <p className="text-xs font-bold text-terra-green uppercase">
+                      {useForAgency && samePricesForBoth
+                        ? 'Valores – Escolas e Agências (Iguais)'
+                        : 'Valores – Escolas (Público)'}
+                    </p>
+                    <div className="grid grid-cols-2 gap-3">
+                      {(
+                        [
+                          ['valorAluno', 'Alunos'],
+                          ['valorProfessor', 'Professores'],
+                          ['valorMonitor', 'Monitores'],
+                          ['valorMotorista', 'Motoristas'],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <div
+                          key={key}
+                          className="bg-white p-2.5 rounded-xl border border-emerald-100"
+                        >
+                          <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">
+                            {label} (R$)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={formatCurrencyValueBR(packageForm[key])}
+                            onChange={(e) =>
+                              setPackageForm({
+                                ...packageForm,
+                                [key]: parseCurrencyInputBR(e.target.value),
+                              })
+                            }
+                            placeholder="0,00"
+                            className="w-full bg-slate-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm font-bold text-terra-green outline-none focus:border-terra-lime"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        value={packageForm.cortesias || ''}
+                        onChange={(e) =>
+                          setPackageForm({ ...packageForm, cortesias: e.target.value })
+                        }
+                        placeholder="Cortesias"
+                        className="w-full bg-white px-3 py-2 rounded-xl border border-emerald-100 focus:border-terra-lime outline-none text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={packageForm.observacaoValor || ''}
+                        onChange={(e) =>
+                          setPackageForm({ ...packageForm, observacaoValor: e.target.value })
+                        }
+                        placeholder="Obs. / Mínimo"
+                        className="w-full bg-white px-3 py-2 rounded-xl border border-emerald-100 focus:border-terra-lime outline-none text-xs"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1.5">
-                      Observação / Mínimo
-                    </label>
-                    <input
-                      type="text"
-                      value={packageForm.observacaoValor || ''}
-                      onChange={(e) =>
-                        setPackageForm({ ...packageForm, observacaoValor: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2 rounded-xl border border-gray-200 focus:border-terra-lime outline-none text-sm"
-                    />
-                  </div>
-                </div>
+                )}
 
-                <label className="flex items-center gap-2.5 cursor-pointer bg-emerald-50/60 p-3 rounded-xl border border-emerald-100">
+                {/* Agências Price Block */}
+                {useForAgency && !(useForSchool && samePricesForBoth) && (
+                  <div className="bg-sky-50/70 border border-sky-200 rounded-2xl p-4 space-y-3">
+                    <p className="text-xs font-bold text-sky-900 uppercase">
+                      Valores – Agências (Protegido por Código)
+                    </p>
+                    <div className="grid grid-cols-2 gap-3">
+                      {(
+                        [
+                          ['valorAluno', 'Alunos'],
+                          ['valorProfessor', 'Professores'],
+                          ['valorMonitor', 'Monitores'],
+                          ['valorMotorista', 'Motoristas'],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <div key={key} className="bg-white p-2.5 rounded-xl border border-sky-100">
+                          <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">
+                            {label} (R$)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={formatCurrencyValueBR(agencyPriceForm[key])}
+                            onChange={(e) =>
+                              setAgencyPriceForm({
+                                ...agencyPriceForm,
+                                [key]: parseCurrencyInputBR(e.target.value),
+                              })
+                            }
+                            placeholder="0,00"
+                            className="w-full bg-slate-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm font-bold text-sky-900 outline-none focus:border-sky-400"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        value={agencyPriceForm.cortesias}
+                        onChange={(e) =>
+                          setAgencyPriceForm({ ...agencyPriceForm, cortesias: e.target.value })
+                        }
+                        placeholder="Cortesias (Agências)"
+                        className="w-full bg-white px-3 py-2 rounded-xl border border-sky-100 focus:border-sky-400 outline-none text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={agencyPriceForm.observacaoValor}
+                        onChange={(e) =>
+                          setAgencyPriceForm({
+                            ...agencyPriceForm,
+                            observacaoValor: e.target.value,
+                          })
+                        }
+                        placeholder="Obs. / Mínimo (Agências)"
+                        className="w-full bg-white px-3 py-2 rounded-xl border border-sky-100 focus:border-sky-400 outline-none text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <label className="flex items-center gap-2.5 cursor-pointer bg-gray-50 p-3 rounded-xl border border-gray-200">
                   <input
                     type="checkbox"
                     checked={packageForm.ativo}
                     onChange={(e) => setPackageForm({ ...packageForm, ativo: e.target.checked })}
-                    className="w-4 h-4 rounded text-terra-green focus:ring-terra-lime"
+                    className="w-4 h-4 rounded accent-terra-green"
                   />
                   <span className="text-sm font-bold text-terra-green">
-                    Exibir este pacote para clientes
+                    Exibir este roteiro para clientes
                   </span>
                 </label>
 
                 <button
                   type="submit"
-                  className="w-full bg-terra-green hover:bg-terra-lime text-white font-bold py-3 rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 text-sm"
+                  disabled={!useForSchool && !useForAgency}
+                  className="w-full bg-terra-green hover:bg-terra-lime disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 text-sm"
                 >
-                  {editingPackageId ? <Save size={17} /> : <Plus size={17} />}
-                  <span>{editingPackageId ? 'Salvar Alterações' : 'Adicionar Pacote'}</span>
+                  {editingGroupKey ? <Save size={17} /> : <Plus size={17} />}
+                  <span>{editingGroupKey ? 'Salvar Alterações' : 'Salvar Roteiro'}</span>
                 </button>
               </form>
 
-              {/* Configured Packages List */}
+              {/* Configured Grouped Packages List */}
               <div className="lg:col-span-7 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-base font-bold text-terra-green">
-                    Pacotes e Roteiros Cadastrados ({packages.length})
+                    Roteiros Cadastrados ({groupedPackages.length})
                   </h3>
                   <div className="flex gap-1.5 flex-wrap">
                     {(
@@ -2646,147 +4020,200 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                   </div>
                 </div>
 
-                {packages.filter(
-                  (p) =>
-                    packageAudienceFilter === 'TODOS' ||
-                    (p.publicoAlvo || 'escola') === packageAudienceFilter
-                ).length === 0 ? (
-                  <div className="bg-white rounded-3xl p-10 text-center border border-gray-200 text-gray-500 text-sm">
-                    Nenhum pacote cadastrado neste filtro.
-                  </div>
-                ) : (
-                  packages
-                    .filter(
-                      (p) =>
-                        packageAudienceFilter === 'TODOS' ||
-                        (p.publicoAlvo || 'escola') === packageAudienceFilter
-                    )
-                    .map((pkg) => {
-                      const aud = pkg.publicoAlvo || 'escola';
-                      return (
-                        <div
-                          key={pkg.id}
-                          className={`bg-white rounded-3xl border shadow-sm p-6 space-y-4 ${
-                            pkg.ativo ? 'border-gray-200' : 'border-gray-200 opacity-65 bg-gray-50'
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h4 className="text-lg font-bold text-terra-green">{pkg.nome}</h4>
-                              <span
-                                className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full ${
-                                  aud === 'agencia'
-                                    ? 'bg-sky-100 text-sky-800'
-                                    : aud === 'ambos'
-                                      ? 'bg-purple-100 text-purple-800'
-                                      : 'bg-emerald-100 text-emerald-800'
-                                }`}
-                              >
-                                {aud === 'agencia'
-                                  ? 'Somente Agências'
-                                  : aud === 'ambos'
-                                    ? 'Escolas & Agências'
-                                    : 'Somente Escolas'}
-                              </span>
-                              <span
-                                className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full ${
-                                  pkg.ativo
-                                    ? 'bg-emerald-50 text-emerald-700'
-                                    : 'bg-gray-200 text-gray-600'
-                                }`}
-                              >
-                                {pkg.ativo ? 'Visível' : 'Oculto'}
-                              </span>
-                            </div>
+                {(() => {
+                  const visibleGroups = groupedPackages.filter((g) => {
+                    if (packageAudienceFilter === 'TODOS') return true;
+                    if (packageAudienceFilter === 'escola') return Boolean(g.schoolPkg);
+                    if (packageAudienceFilter === 'agencia') return Boolean(g.agencyPkg);
+                    return Boolean(g.schoolPkg && g.agencyPkg);
+                  });
 
-                            <div className="flex items-center gap-2">
+                  if (visibleGroups.length === 0) {
+                    return (
+                      <div className="bg-white rounded-3xl p-10 text-center border border-gray-200 text-gray-500 text-sm">
+                        Nenhum roteiro cadastrado neste filtro.
+                      </div>
+                    );
+                  }
+
+                  return visibleGroups.map((group) => (
+                    <div
+                      key={group.key}
+                      className={`bg-white rounded-3xl border shadow-sm p-6 space-y-4 ${
+                        group.ativo ? 'border-gray-200' : 'border-gray-200 opacity-65 bg-gray-50'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-lg font-bold text-terra-green">{group.nome}</h4>
+                          {group.schoolPkg && (
+                            <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                              Escolas
+                            </span>
+                          )}
+                          {group.agencyPkg && (
+                            <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800">
+                              Agências
+                            </span>
+                          )}
+                          <span
+                            className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full ${
+                              group.ativo
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-gray-200 text-gray-600'
+                            }`}
+                          >
+                            {group.ativo ? 'Visível' : 'Oculto'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePackageGroupActive(group)}
+                            className="px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50"
+                          >
+                            {group.ativo ? 'Ocultar' : 'Ativar'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditPackageGroup(group)}
+                            className="px-3 py-1.5 rounded-xl bg-terra-green/10 text-terra-green hover:bg-terra-green/20 text-xs font-bold flex items-center gap-1"
+                          >
+                            <Edit3 size={13} /> Editar
+                          </button>
+                          {confirmDeletePkgId === group.key ? (
+                            <div className="flex items-center gap-1.5 bg-red-50 border border-red-200 px-2.5 py-1 rounded-xl">
                               <button
                                 type="button"
-                                onClick={() => handleTogglePackageActive(pkg.id)}
-                                className="px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50"
+                                onClick={() => handleDeletePackageGroup(group)}
+                                className="text-[11px] bg-red-600 text-white px-2 py-0.5 rounded font-bold"
                               >
-                                {pkg.ativo ? 'Ocultar' : 'Ativar'}
+                                Excluir
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleStartEditPackage(pkg)}
-                                className="px-3 py-1.5 rounded-xl bg-terra-green/10 text-terra-green hover:bg-terra-green/20 text-xs font-bold flex items-center gap-1"
+                                onClick={() => setConfirmDeletePkgId(null)}
+                                className="text-[11px] text-gray-600 font-semibold"
                               >
-                                <Edit3 size={13} /> Editar
+                                Não
                               </button>
-                              {confirmDeletePkgId === pkg.id ? (
-                                <div className="flex items-center gap-1.5 bg-red-50 border border-red-200 px-2.5 py-1 rounded-xl">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeletePackage(pkg.id)}
-                                    className="text-[11px] bg-red-600 text-white px-2 py-0.5 rounded font-bold"
-                                  >
-                                    Excluir
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeletePkgId(null)}
-                                    className="text-[11px] text-gray-600 font-semibold"
-                                  >
-                                    Não
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeletePkgId(pkg.id)}
-                                  className="p-1.5 rounded-xl text-red-500 hover:bg-red-50"
-                                  aria-label="Excluir pacote"
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              )}
                             </div>
-                          </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePkgId(group.key)}
+                              className="p-1.5 rounded-xl text-red-500 hover:bg-red-50"
+                              aria-label="Excluir roteiro"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
 
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                            <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
-                              <p className="font-bold uppercase text-gray-400 mb-1 flex items-center gap-1">
-                                <Compass size={13} className="text-terra-lime" /> Roteiro
-                              </p>
-                              <p className="text-gray-700 leading-relaxed">{pkg.descricaoRoteiro}</p>
-                            </div>
-                            <div className="bg-amber-50/60 p-3.5 rounded-2xl border border-amber-100">
-                              <p className="font-bold uppercase text-amber-800 mb-1 flex items-center gap-1">
-                                <Utensils size={13} className="text-amber-600" /> Refeições
-                              </p>
-                              <p className="text-amber-900 leading-relaxed">{pkg.refeicoes}</p>
-                            </div>
-                          </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                          <p className="font-bold uppercase text-gray-400 mb-1 flex items-center gap-1">
+                            <Compass size={13} className="text-terra-lime" /> Roteiro
+                          </p>
+                          <p className="text-gray-700 leading-relaxed">{group.descricaoRoteiro}</p>
+                        </div>
+                        <div className="bg-amber-50/60 p-3.5 rounded-2xl border border-amber-100">
+                          <p className="font-bold uppercase text-amber-800 mb-1 flex items-center gap-1">
+                            <Utensils size={13} className="text-amber-600" /> Refeições
+                          </p>
+                          <p className="text-amber-900 leading-relaxed">{group.refeicoes}</p>
+                        </div>
+                      </div>
 
-                          <div className="bg-emerald-50/50 p-4 rounded-2xl border border-emerald-100">
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                      {/* Side-by-side price strips */}
+                      <div
+                        className={`grid grid-cols-1 ${
+                          group.schoolPkg && group.agencyPkg ? 'md:grid-cols-2' : ''
+                        } gap-3`}
+                      >
+                        {group.schoolPkg && (
+                          <div className="bg-emerald-50/60 p-3.5 rounded-2xl border border-emerald-200 space-y-2">
+                            <p className="text-[10px] font-bold uppercase text-terra-green">
+                              Valores – Escolas (Público)
+                            </p>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center">
                               {(
                                 [
-                                  ['Alunos', pkg.valorAluno],
-                                  ['Professores', pkg.valorProfessor],
-                                  ['Monitores', pkg.valorMonitor],
-                                  ['Motoristas', pkg.valorMotorista],
+                                  ['Alun.', group.schoolPkg.valorAluno],
+                                  ['Prof.', group.schoolPkg.valorProfessor],
+                                  ['Monit.', group.schoolPkg.valorMonitor],
+                                  ['Motor.', group.schoolPkg.valorMotorista],
                                 ] as const
                               ).map(([label, val]) => (
                                 <div
                                   key={label}
-                                  className="bg-white rounded-xl p-2 border border-gray-100"
+                                  className="bg-white rounded-xl p-1.5 border border-emerald-100"
                                 >
-                                  <p className="text-[10px] uppercase font-bold text-gray-400">
+                                  <p className="text-[9px] uppercase font-bold text-gray-400">
                                     {label}
                                   </p>
-                                  <p className="text-sm font-black text-terra-green">
+                                  <p className="text-xs font-black text-terra-green">
                                     {formatCurrencyDisplay(val)}
                                   </p>
                                 </div>
                               ))}
                             </div>
+                            {(group.schoolPkg.cortesias || group.schoolPkg.observacaoValor) && (
+                              <p className="text-[10px] text-emerald-900/80">
+                                {group.schoolPkg.cortesias}
+                                {group.schoolPkg.cortesias && group.schoolPkg.observacaoValor
+                                  ? ' • '
+                                  : ''}
+                                {group.schoolPkg.observacaoValor}
+                              </p>
+                            )}
                           </div>
-                        </div>
-                      );
-                    })
-                )}
+                        )}
+
+                        {group.agencyPkg && (
+                          <div className="bg-sky-50/70 p-3.5 rounded-2xl border border-sky-200 space-y-2">
+                            <p className="text-[10px] font-bold uppercase text-sky-900">
+                              Valores – Agências (Código)
+                            </p>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center">
+                              {(
+                                [
+                                  ['Alun.', group.agencyPkg.valorAluno],
+                                  ['Prof.', group.agencyPkg.valorProfessor],
+                                  ['Monit.', group.agencyPkg.valorMonitor],
+                                  ['Motor.', group.agencyPkg.valorMotorista],
+                                ] as const
+                              ).map(([label, val]) => (
+                                <div
+                                  key={label}
+                                  className="bg-white rounded-xl p-1.5 border border-sky-100"
+                                >
+                                  <p className="text-[9px] uppercase font-bold text-gray-400">
+                                    {label}
+                                  </p>
+                                  <p className="text-xs font-black text-sky-900">
+                                    {formatCurrencyDisplay(val)}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                            {(group.agencyPkg.cortesias || group.agencyPkg.observacaoValor) && (
+                              <p className="text-[10px] text-sky-900/80">
+                                {group.agencyPkg.cortesias}
+                                {group.agencyPkg.cortesias && group.agencyPkg.observacaoValor
+                                  ? ' • '
+                                  : ''}
+                                {group.agencyPkg.observacaoValor}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ));
+                })()}
               </div>
             </div>
           </div>
@@ -3873,12 +5300,14 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
 
                     <div className="flex items-center gap-3 w-full md:w-auto">
                       <input
-                        type="number"
-                        step="0.01"
-                        min="0.01"
+                        type="text"
+                        inputMode="decimal"
                         required
                         value={adjustAmount}
-                        onChange={(e) => setAdjustAmount(e.target.value)}
+                        onChange={(e) =>
+                          setAdjustAmount(e.target.value.replace(/[^0-9.,]/g, '').replace(',', '.'))
+                        }
+                        placeholder="0"
                         className="w-28 px-3 py-2.5 rounded-xl border border-gray-200 font-bold text-center text-sm outline-none focus:border-terra-lime"
                       />
                       <button
@@ -3960,14 +5389,20 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                           Qtd Atual
                         </label>
                         <input
-                          type="number"
-                          step="0.01"
-                          min={0}
-                          value={invForm.quantidade}
+                          type="text"
+                          inputMode="decimal"
+                          value={invForm.quantidade ? String(invForm.quantidade) : ''}
+                          placeholder="0"
                           onChange={(e) =>
-                            setInvForm({ ...invForm, quantidade: Number(e.target.value) || 0 })
+                            setInvForm({
+                              ...invForm,
+                              quantidade:
+                                Number(
+                                  e.target.value.replace(/[^0-9.,]/g, '').replace(',', '.')
+                                ) || 0,
+                            })
                           }
-                          className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm font-bold outline-none focus:border-terra-lime"
+                          className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm font-bold outline-none focus:border-terra-lime placeholder:text-gray-300"
                         />
                       </div>
                       <div>
@@ -3990,16 +5425,18 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                           Estoque Mínimo
                         </label>
                         <input
-                          type="number"
-                          min={0}
-                          value={invForm.estoqueMinimo}
+                          type="text"
+                          inputMode="numeric"
+                          value={invForm.estoqueMinimo ? String(invForm.estoqueMinimo) : ''}
+                          placeholder="0"
                           onChange={(e) =>
                             setInvForm({
                               ...invForm,
-                              estoqueMinimo: Number(e.target.value) || 0,
+                              estoqueMinimo:
+                                Number(e.target.value.replace(/\D/g, '')) || 0,
                             })
                           }
-                          className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm font-bold outline-none focus:border-terra-lime"
+                          className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm font-bold outline-none focus:border-terra-lime placeholder:text-gray-300"
                         />
                       </div>
                       <div>

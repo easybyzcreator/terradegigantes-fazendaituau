@@ -699,14 +699,8 @@ export async function fetchAgencyPackagesAfterUnlock(): Promise<PackageOption[]>
       ...(d.data() as PackageOption),
       publicoAlvo: 'agencia',
     }));
-    if (fetched.length > 0) {
-      localStorage.setItem(AGENCY_PACKAGES_KEY, JSON.stringify(fetched));
-      notifySync();
-    }
-    const localAll = loadPackages();
-    return localAll.filter(
-      (p) => p.ativo && (p.publicoAlvo === 'agencia' || p.publicoAlvo === 'ambos')
-    );
+    localStorage.setItem(AGENCY_PACKAGES_KEY, JSON.stringify(fetched));
+    return fetched.filter((p) => p.ativo);
   } catch (err) {
     console.warn('Firestore fetchAgencyPackagesAfterUnlock error:', err);
     return loadPackages().filter(
